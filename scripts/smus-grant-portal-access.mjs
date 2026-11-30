@@ -8,7 +8,10 @@
  *
  *   1. registers the role as a domain user (CreateUserProfile, IAM_ROLE)
  *   2. adds it to each chosen project (CreateProjectMembership), read-only by
- *      default (PROJECT_CATALOG_VIEWER)
+ *      default (PROJECT_CATALOG_VIEWER). A role already in a project with a
+ *      weaker designation than asked (a catalog viewer, when the metadata
+ *      sync needs a contributor) is moved up: DataZone has no update, so its
+ *      membership is removed and made again. Its designation is never lowered.
  *
  * Usage:
  *   node scripts/smus-grant-portal-access.mjs --domain dzd_xxxx [--region us-east-1]
@@ -51,12 +54,28 @@ if (!domain) {
   process.exit(2);
 }
 
+// stderr is kept, not printed: a lookup expected to miss (get-user-profile on
+// a role registered another way) must not show an error the script handles.
+// A failure that matters is printed by its caller, or thrown with the text.
 function aws(...cli) {
   const out = execFileSync('aws', [...cli, '--region', region, '--output', 'json'], {
     encoding: 'utf8',
+    stdio: ['ignore', 'pipe', 'pipe'],
   });
   return out.trim() ? JSON.parse(out) : {};
 }
+
+const awsError = (error) => String(error.stderr || error.message || error).trim();
+
+/** Weakest first: a membership is only ever moved up this list. */
+const RANK = [
+  'PROJECT_CATALOG_VIEWER',
+  'PROJECT_CATALOG_CONSUMER',
+  'PROJECT_CONTRIBUTOR',
+  'PROJECT_OWNER',
+];
+const weaker = (have, want) =>
+  RANK.includes(have) && RANK.includes(want) && RANK.indexOf(have) < RANK.indexOf(want);
 
 function roleArn() {
   if (args['role-arn']) return args['role-arn'];
@@ -149,10 +168,71 @@ function registerProfile() {
       console.log('Profile:  already registered');
       return;
     }
-    throw error;
+    console.error(`Profile:  could not register the role: ${awsError(error)}`);
+    process.exit(1);
   }
 }
 registerProfile();
+
+/** The user profile id of each project member, resolved to its IAM ARN once. */
+const arnOfUser = new Map();
+function userArn(userId) {
+  if (!arnOfUser.has(userId)) {
+    let found = null;
+    try {
+      const profile = aws(
+        'datazone',
+        'get-user-profile',
+        '--domain-identifier',
+        domain,
+        '--user-identifier',
+        userId
+      );
+      found = profile.details?.iam?.arn ?? null;
+    } catch {
+      // not an IAM profile, or not readable: not the role
+    }
+    arnOfUser.set(userId, found);
+  }
+  return arnOfUser.get(userId);
+}
+
+/** The role's membership in a project: its user profile id and designation, or null. */
+function membership(projectId) {
+  let token;
+  do {
+    const page = aws(
+      'datazone',
+      'list-project-memberships',
+      '--domain-identifier',
+      domain,
+      '--project-identifier',
+      projectId,
+      ...(token ? ['--next-token', token] : [])
+    );
+    for (const member of page.members ?? []) {
+      const userId = member.memberDetails?.user?.userId;
+      if (userId && userArn(userId) === arn) return { userId, designation: member.designation };
+    }
+    token = page.nextToken;
+  } while (token);
+  return null;
+}
+
+function addMember(projectId) {
+  aws(
+    'datazone',
+    'create-project-membership',
+    '--domain-identifier',
+    domain,
+    '--project-identifier',
+    projectId,
+    '--designation',
+    designation,
+    '--member',
+    `userIdentifier=${arn}`
+  );
+}
 
 // 2. project memberships
 const projects = listProjects();
@@ -165,30 +245,42 @@ const missing = wanted
 for (const name of missing) console.log(`Project:  ${name}  NOT FOUND in the domain`);
 
 for (const project of targets) {
+  const label = `${project.name} (${project.id})`;
   try {
-    if (!dryRun) {
+    const current = membership(project.id);
+    if (current && !weaker(current.designation, designation)) {
+      console.log(`Project:  ${label}  already a member as ${current.designation}`);
+      continue;
+    }
+    if (current) {
+      if (dryRun) {
+        console.log(
+          `Project:  ${label}  would move up from ${current.designation} to ${designation}`
+        );
+        continue;
+      }
       aws(
         'datazone',
-        'create-project-membership',
+        'delete-project-membership',
         '--domain-identifier',
         domain,
         '--project-identifier',
         project.id,
-        '--designation',
-        designation,
         '--member',
-        `userIdentifier=${arn}`
+        `userIdentifier=${current.userId}`
       );
+      addMember(project.id);
+      console.log(`Project:  ${label}  moved up from ${current.designation} to ${designation}`);
+      continue;
     }
-    console.log(
-      `Project:  ${project.name} (${project.id})  ${dryRun ? 'would add' : 'added'} as ${designation}`
-    );
+    if (!dryRun) addMember(project.id);
+    console.log(`Project:  ${label}  ${dryRun ? 'would add' : 'added'} as ${designation}`);
   } catch (error) {
-    const text = String(error.stderr ?? error.message ?? error);
+    const text = awsError(error);
     if (/already|exists|ConflictException/i.test(text)) {
-      console.log(`Project:  ${project.name} (${project.id})  already a member`);
+      console.log(`Project:  ${label}  already a member (its designation could not be read)`);
     } else {
-      console.log(`Project:  ${project.name} (${project.id})  FAILED: ${text.split('\n')[0]}`);
+      console.log(`Project:  ${label}  FAILED: ${text.split('\n')[0]}`);
     }
   }
 }
