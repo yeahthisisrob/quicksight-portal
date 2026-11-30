@@ -1,5 +1,15 @@
 # Changelog
 
+## [2.56.0](https://github.com/yeahthisisrob/quicksight-portal/compare/v2.55.0...v2.56.0) (2026-11-30)
+
+
+### Features
+
+* **metadata-sync:** its own scope, and the card checks what the role may do before a pass ([#382](https://github.com/yeahthisisrob/quicksight-portal/issues/382)) ([2da1f38](https://github.com/yeahthisisrob/quicksight-portal/commit/2da1f386a40891f9c787462993853be5793d9e51))
+* **metadata-sync:** say on the card which projects are synced, and change them from there ([#380](https://github.com/yeahthisisrob/quicksight-portal/issues/380)) ([eac95a6](https://github.com/yeahthisisrob/quicksight-portal/commit/eac95a6c3ed7a6f174d6347b2a98f591ec949eaf))
+* **metadata-sync:** say what a pass covered, by project and database, and the grain of each change ([#378](https://github.com/yeahthisisrob/quicksight-portal/issues/378)) ([4f2952f](https://github.com/yeahthisisrob/quicksight-portal/commit/4f2952fdf41271c3d64752150384129281ae1b15))
+* **storybook:** the asset list pages over a made-up account, a dark table that reads, and the promo's stills ([#370](https://github.com/yeahthisisrob/quicksight-portal/issues/370)) ([27f2574](https://github.com/yeahthisisrob/quicksight-portal/commit/27f25746e3495867b0b0a021bec719d622efa0a0))
+
 ## [2.55.0](https://github.com/yeahthisisrob/quicksight-portal/compare/v2.54.0...v2.55.0) (2026-11-24)
 
 
