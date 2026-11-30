@@ -123,6 +123,32 @@ export const SETTINGS_CATALOG: SettingGroupSpec[] = [
     ],
   },
   {
+    id: 'metadataSync',
+    title: 'Metadata sync',
+    description:
+      'Keeps the description of each table and column the same in Glue and in SageMaker Unified Studio, which AWS does not copy between. An edit made in either is adopted and copied to the other; text is put back on a table that was dropped and created again. Off by default: it is the one part of the portal that writes outside QuickSight. Needs SMUS configured. This switch alone lets a preview run; writing also needs the stack deployed with "metadataSync": true in cdk.context.json, and the Lake Formation and SMUS project grants the README lists. Whatever is missing is named on the card with its fix.',
+    settings: [
+      {
+        key: 'metadataSync.enabled',
+        label: 'Sync descriptions between Glue and SMUS',
+        description:
+          'Turns on the Metadata sync card on Operations: a preview, which writes nothing, and a run. Nothing runs by itself until a schedule is set.',
+        type: 'boolean',
+        envVar: 'METADATA_SYNC_ENABLED',
+        default: false,
+      },
+      {
+        key: 'metadataSync.projectIds',
+        label: 'Producer projects whose tables are synced',
+        description:
+          "The sync always covers the published listings the SMUS export read (Settings › SMUS › Projects to read from). Pick producer projects here to also cover every table asset they own, published or not. A view that selects from one of those tables then takes that table's descriptions on its own asset, wherever it is published. The role must be a contributor of each project picked. Empty means published listings only.",
+        type: 'multiselect',
+        envVar: 'METADATA_SYNC_PROJECT_IDS',
+        optionsFrom: '/settings/smus/projects',
+      },
+    ],
+  },
+  {
     id: 'planner',
     title: 'Planner',
     description: 'The model behind "describe what you want". Bedrock in deployed environments.',
@@ -366,13 +392,23 @@ export const SETTINGS_CATALOG: SettingGroupSpec[] = [
     id: 'schedules',
     title: 'Schedules',
     description:
-      'Runs the portal starts by itself. Manual (the default) means only the buttons start them. One timer checks every hour; when a run is due and none of that kind is going, it starts one, SMUS first, then the export, then activity, one per hour, so each reads what the one before produced. Runs started this way show "schedule" as who started them.',
+      'Runs the portal starts by itself. Manual (the default) means only the buttons start them. One timer checks every hour; when a run is due and none of that kind is going, it starts one, SMUS first, then the metadata sync, then the export, then activity, one per hour, so each reads what the one before produced. Runs started this way show "schedule" as who started them.',
     settings: [
       {
         key: 'schedules.smus',
         label: 'SMUS export',
         description:
           'Reads the published listings and projects from SageMaker Unified Studio. Only when SMUS is configured.',
+        type: 'select',
+        envVar: '',
+        default: 'manual',
+        options: SCHEDULE_OPTIONS,
+      },
+      {
+        key: 'schedules.metadataSync',
+        label: 'Metadata sync',
+        description:
+          'Adopts edits and copies descriptions between Glue and SageMaker Unified Studio. Only when metadata sync is turned on.',
         type: 'select',
         envVar: '',
         default: 'manual',
