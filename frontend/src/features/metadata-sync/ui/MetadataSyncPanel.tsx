@@ -8,21 +8,7 @@
  * pick. It is off until Settings turns it on.
  */
 import { CompareArrows, PlayArrow, Visibility } from '@mui/icons-material';
-import {
-  Alert,
-  Box,
-  Button,
-  Chip,
-  Divider,
-  LinearProgress,
-  Stack,
-  Table,
-  TableBody,
-  TableCell,
-  TableHead,
-  TableRow,
-  Typography,
-} from '@mui/material';
+import { Alert, Box, Button, Divider, LinearProgress, Stack, Typography } from '@mui/material';
 import { formatDistanceToNow } from 'date-fns';
 import { useState } from 'react';
 import { Link as RouterLink } from 'react-router-dom';
@@ -30,12 +16,9 @@ import { Link as RouterLink } from 'react-router-dom';
 import { getApiErrorMessage } from '@/shared/api';
 import type { JobMetadata } from '@/shared/api/modules/jobs';
 import type {
-  MetadataSyncConflict,
   MetadataSyncReport,
   MetadataSyncResolveRequest,
-  MetadataSyncSideResult,
   MetadataSyncStatus,
-  MetadataSyncTableResult,
 } from '@/shared/api/modules/metadataSync';
 import {
   Container,
@@ -43,13 +26,12 @@ import {
   SegmentedControl,
   StatStrip,
   StatusIndicator,
-  type StatusType,
 } from '@/shared/design-system';
 
 import { groupRefusals, type RefusalGroup } from '../lib/refusals';
-import { TABLE_KEY } from '../lib/scope';
 import { useMetadataSync } from '../model/useMetadataSync';
 import { AccessCheck } from './AccessCheck';
+import { ChangesGrid } from './ChangesGrid';
 import { ScopeTable } from './ScopeTable';
 import { SyncScope } from './SyncScope';
 
@@ -62,21 +44,6 @@ const TEXT_MAX = 140;
 
 const cut = (text: string) => (text.length <= TEXT_MAX ? text : `${text.slice(0, TEXT_MAX - 1)}…`);
 const plural = (n: number, word: string) => `${n.toLocaleString()} ${word}${n === 1 ? '' : 's'}`;
-
-/** A place by the name a person knows: Glue, or SMUS. */
-const placeName = (side: string) => (side === 'glue' ? 'Glue' : 'SMUS');
-const fieldName = (key: string, field: string) =>
-  `${key === TABLE_KEY ? 'the table' : key} ${field === 'businessName' ? 'business name' : 'description'}`;
-
-const OUTCOME_TONE: Record<MetadataSyncSideResult['outcome'], { type: StatusType; label: string }> =
-  {
-    written: { type: 'success', label: 'Written' },
-    'would-write': { type: 'pending', label: 'Would write' },
-    unchanged: { type: 'success', label: 'Unchanged' },
-    missing: { type: 'warning', label: 'Not found' },
-    skipped: { type: 'stopped', label: 'Skipped' },
-    failed: { type: 'error', label: 'Failed' },
-  };
 
 function JobProgress({ job }: { job: JobMetadata }) {
   const active = job.status === 'queued' || job.status === 'processing';
@@ -105,70 +72,6 @@ function JobProgress({ job }: { job: JobMetadata }) {
         <Alert severity="error" sx={{ mt: 1.5 }}>
           {job.error}
         </Alert>
-      )}
-    </Box>
-  );
-}
-
-function ConflictRow({
-  table,
-  conflict,
-  settled,
-  busy,
-  onPick,
-}: {
-  table: MetadataSyncTableResult;
-  conflict: MetadataSyncConflict;
-  settled: string | undefined;
-  busy: boolean;
-  onPick: (pick: MetadataSyncResolveRequest) => void;
-}) {
-  const choices = [
-    ...Object.entries(conflict.sides).map(([side, value]) => ({ from: placeName(side), value })),
-    ...(conflict.kept ? [{ from: 'the portal', value: conflict.kept }] : []),
-  ];
-  return (
-    <Box sx={{ py: 1.5, borderTop: 1, borderColor: 'divider' }}>
-      <Typography variant="body2" sx={{ fontWeight: 600 }}>
-        {table.database}.{table.table}: {fieldName(conflict.key, conflict.field)}
-      </Typography>
-      {settled !== undefined ? (
-        <Typography variant="body2" color="text.secondary" sx={{ mt: 0.5 }}>
-          Settled. The next run writes: {cut(settled)}
-        </Typography>
-      ) : (
-        <Stack spacing={1} sx={{ mt: 1 }}>
-          {choices.map((choice) => (
-            <Stack
-              key={`${choice.from}:${choice.value}`}
-              direction="row"
-              spacing={1.5}
-              sx={{ alignItems: 'flex-start' }}
-            >
-              <Button
-                size="small"
-                variant="outlined"
-                disabled={busy}
-                sx={{ flexShrink: 0 }}
-                onClick={() =>
-                  onPick({
-                    database: table.database,
-                    table: table.table,
-                    key: conflict.key,
-                    field: conflict.field,
-                    value: choice.value,
-                    sides: conflict.sides,
-                  })
-                }
-              >
-                Keep what {choice.from} says
-              </Button>
-              <Typography variant="body2" title={choice.value} sx={{ minWidth: 0, pt: 0.5 }}>
-                {cut(choice.value)}
-              </Typography>
-            </Stack>
-          ))}
-        </Stack>
       )}
     </Box>
   );
@@ -209,66 +112,6 @@ function Refusal({ group }: { group: RefusalGroup }) {
   );
 }
 
-function ChangesTable({ report }: { report: MetadataSyncReport }) {
-  // A refusal is shown once, by what is missing, above; a row each would bury the rest.
-  const rows = report.tables.flatMap((table) =>
-    table.sides.filter((side) => side.writes.length > 0).map((side) => ({ table, side }))
-  );
-  if (rows.length === 0) {
-    return null;
-  }
-  return (
-    <Table size="small" aria-label="What each place gets">
-      <TableHead>
-        <TableRow>
-          <TableCell>Table</TableCell>
-          <TableCell>Place</TableCell>
-          <TableCell>Result</TableCell>
-          <TableCell>Fields</TableCell>
-        </TableRow>
-      </TableHead>
-      <TableBody>
-        {rows.map(({ table, side }) => {
-          const tone = OUTCOME_TONE[side.outcome];
-          return (
-            <TableRow key={`${table.database}.${table.table}:${side.side}`}>
-              <TableCell>
-                {table.database}.{table.table}
-              </TableCell>
-              <TableCell>
-                {placeName(side.kind)}
-                {side.kind === 'smus' && (
-                  <Typography variant="caption" color="text.secondary" sx={{ display: 'block' }}>
-                    {side.label}
-                  </Typography>
-                )}
-              </TableCell>
-              <TableCell>
-                <StatusIndicator type={tone.type} size="small">
-                  {tone.label}
-                </StatusIndicator>
-              </TableCell>
-              <TableCell>
-                <Stack direction="row" sx={{ flexWrap: 'wrap', gap: 0.5 }}>
-                  {side.writes.map((write) => (
-                    <Chip
-                      key={`${write.key}:${write.field}`}
-                      size="small"
-                      variant="outlined"
-                      title={write.was ? `${write.was} → ${write.value}` : write.value}
-                      label={write.key === TABLE_KEY ? `table ${write.field}` : write.key}
-                    />
-                  ))}
-                </Stack>
-              </TableCell>
-            </TableRow>
-          );
-        })}
-      </TableBody>
-    </Table>
-  );
-}
-
 function ReportView({
   report,
   busy,
@@ -281,12 +124,7 @@ function ReportView({
   settled: Record<string, string>;
 }) {
   const preview = report.mode === 'preview';
-  const conflicts = report.tables.flatMap((table) =>
-    table.conflicts.map((conflict) => ({ table, conflict }))
-  );
-  const adoptions = report.tables.flatMap((table) =>
-    table.adoptions.map((adoption) => ({ table, adoption }))
-  );
+  const [filter, setFilter] = useState('');
   const refusals = groupRefusals(report);
   return (
     <Stack spacing={2.5}>
@@ -308,7 +146,7 @@ function ReportView({
         ]}
       />
       {report.groups && report.groups.length > 0 && (
-        <ScopeTable report={report} groups={report.groups} />
+        <ScopeTable report={report} groups={report.groups} onFilter={setFilter} />
       )}
       {/* A project's own problem is said on its row; older reports have no rows to say it on. */}
       {!report.groups?.length &&
@@ -327,50 +165,20 @@ function ReportView({
       {refusals.map((group) => (
         <Refusal key={group.kind} group={group} />
       ))}
-      {conflicts.length > 0 && (
-        <Box>
-          <Typography variant="subtitle2">
-            {plural(conflicts.length, 'conflict')}: nothing is written for these until you pick
-          </Typography>
-          <Typography variant="body2" color="text.secondary" sx={{ mb: 1 }}>
-            The same field says different things in two places, and the sync cannot tell which is
-            newer.
-          </Typography>
-          {conflicts.map(({ table, conflict }) => {
-            const id = `${table.database}.${table.table}:${conflict.key}:${conflict.field}`;
-            return (
-              <ConflictRow
-                key={id}
-                table={table}
-                conflict={conflict}
-                settled={settled[id]}
-                busy={busy}
-                onPick={onPick}
-              />
-            );
-          })}
-        </Box>
+      {report.totals.conflicts > 0 && (
+        <Typography variant="body2" color="text.secondary">
+          {plural(report.totals.conflicts, 'conflict')}: the same field says different things in two
+          places, and nothing is written for it until you pick. Click one below to pick.
+        </Typography>
       )}
-      {adoptions.length > 0 && (
-        <Box>
-          <Typography variant="subtitle2">
-            {plural(adoptions.length, 'edit')} {preview ? 'to adopt' : 'adopted'}
-          </Typography>
-          {adoptions.map(({ table, adoption }) => (
-            <Typography
-              key={`${table.database}.${table.table}:${adoption.key}:${adoption.field}`}
-              variant="body2"
-              color="text.secondary"
-              title={adoption.value}
-              sx={{ mt: 0.5 }}
-            >
-              {table.database}.{table.table}: {fieldName(adoption.key, adoption.field)} from{' '}
-              {placeName(adoption.from)}: {cut(adoption.value)}
-            </Typography>
-          ))}
-        </Box>
-      )}
-      {!report.groups?.length && <ChangesTable report={report} />}
+      <ChangesGrid
+        report={report}
+        filter={filter}
+        onFilter={setFilter}
+        busy={busy}
+        settled={settled}
+        onPick={onPick}
+      />
       {report.tables.length === 0 && (
         <Alert severity="success" icon={false}>
           Every table says the same thing in every place.

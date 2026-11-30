@@ -5,6 +5,7 @@ import {
   ACCESS_READY,
   metadataSyncRoutes,
   STATUS_IN_STEP,
+  STATUS_MANY_CHANGES,
   STATUS_NEEDS_SMUS,
   STATUS_NEVER_RUN,
   STATUS_NO_PRODUCERS,
@@ -85,6 +86,15 @@ export const NoProducers: Story = {
 export const Ready: Story = {
   render: () => (
     <MockedApi routes={metadataSyncRoutes(STATUS_IN_STEP, { access: ACCESS_READY })}>
+      <MetadataSyncPanel />
+    </MockedApi>
+  ),
+};
+
+/** Thousands of changes scroll inside the card; a database's long list hands off to the grid. */
+export const ManyChanges: Story = {
+  render: () => (
+    <MockedApi routes={metadataSyncRoutes(STATUS_MANY_CHANGES)}>
       <MetadataSyncPanel />
     </MockedApi>
   ),
