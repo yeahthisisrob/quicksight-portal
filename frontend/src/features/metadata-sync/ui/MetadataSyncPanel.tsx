@@ -49,6 +49,7 @@ import { groupRefusals, type RefusalGroup } from '../lib/refusals';
 import { TABLE_KEY } from '../lib/scope';
 import { useMetadataSync } from '../model/useMetadataSync';
 import { ScopeTable } from './ScopeTable';
+import { SyncScope } from './SyncScope';
 
 const PROGRESS_MAX = 100;
 
@@ -268,14 +269,11 @@ function ChangesTable({ report }: { report: MetadataSyncReport }) {
 
 function ReportView({
   report,
-  scoped,
   busy,
   onPick,
   settled,
 }: {
   report: MetadataSyncReport;
-  /** Whether Settings names projects whose own assets are synced. */
-  scoped: boolean;
   busy: boolean;
   onPick: (pick: MetadataSyncResolveRequest) => void;
   settled: Record<string, string>;
@@ -307,13 +305,6 @@ function ReportView({
           },
         ]}
       />
-      {!scoped && (
-        <Typography variant="body2" color="text.secondary">
-          Covering the published listings only: those of the projects under Settings › SMUS ›
-          Projects to read from. To cover every table a project owns, published or not, pick it as a
-          producer under Settings › Metadata sync.
-        </Typography>
-      )}
       {report.groups && report.groups.length > 0 && (
         <ScopeTable report={report} groups={report.groups} />
       )}
@@ -488,6 +479,7 @@ export function MetadataSyncPanel() {
       <Stack spacing={2.5}>
         {sync.startError && <Alert severity="error">{sync.startError}</Alert>}
         {sync.job && <JobProgress job={sync.job} />}
+        {status?.enabled && status.scope && <SyncScope scope={status.scope} />}
         {sync.status.isLoading ? (
           <LinearProgress />
         ) : sync.status.isError ? (
@@ -511,7 +503,6 @@ export function MetadataSyncPanel() {
             )}
             <ReportView
               report={report}
-              scoped={(status?.projectIds?.length ?? 0) > 0}
               busy={sync.resolve.isPending}
               onPick={onPick}
               settled={settled}

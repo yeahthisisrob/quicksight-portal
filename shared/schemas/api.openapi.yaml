@@ -13980,6 +13980,8 @@ components:
           description: Projects whose own assets are synced beside the published listings.
           items:
             type: string
+        scope:
+          $ref: '#/components/schemas/MetadataSyncScope'
         lastPreview:
           type: object
           nullable: true
@@ -13990,6 +13992,36 @@ components:
           nullable: true
           allOf:
             - $ref: '#/components/schemas/MetadataSyncReport'
+
+    MetadataSyncProjectRef:
+      type: object
+      required: [id, name]
+      properties:
+        id:
+          type: string
+        name:
+          type: string
+          description: The name in the last SMUS export, or the id when the export has not seen it.
+
+    MetadataSyncScope:
+      type: object
+      description: What a pass covers before one runs, and where each list is set.
+      required: [producers, producersFrom, listings, listingsFrom]
+      properties:
+        producers:
+          type: array
+          description: Producer projects whose every table asset is synced (Settings › Metadata sync).
+          items:
+            $ref: '#/components/schemas/MetadataSyncProjectRef'
+        producersFrom:
+          $ref: '#/components/schemas/SettingSource'
+        listings:
+          type: array
+          description: Projects the SMUS export reads published listings from (Settings › SMUS). Empty means every project.
+          items:
+            $ref: '#/components/schemas/MetadataSyncProjectRef'
+        listingsFrom:
+          $ref: '#/components/schemas/SettingSource'
 
     MetadataSyncResolveRequest:
       type: object

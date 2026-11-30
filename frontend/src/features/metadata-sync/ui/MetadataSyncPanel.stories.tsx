@@ -6,6 +6,7 @@ import {
   STATUS_IN_STEP,
   STATUS_NEEDS_SMUS,
   STATUS_NEVER_RUN,
+  STATUS_NO_PRODUCERS,
   STATUS_OFF,
   STATUS_PREVIEWED,
   STATUS_REFUSED,
@@ -65,6 +66,15 @@ export const WriteRefused: Story = {
 export const NeverRun: Story = {
   render: () => (
     <MockedApi routes={metadataSyncRoutes(STATUS_NEVER_RUN)}>
+      <MetadataSyncPanel />
+    </MockedApi>
+  ),
+};
+
+/** Nothing picked to sync in full yet, and the export's projects come from the deployment. */
+export const NoProducers: Story = {
+  render: () => (
+    <MockedApi routes={metadataSyncRoutes(STATUS_NO_PRODUCERS)}>
       <MetadataSyncPanel />
     </MockedApi>
   ),

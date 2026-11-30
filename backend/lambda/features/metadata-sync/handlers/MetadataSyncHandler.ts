@@ -3,10 +3,14 @@ import type { APIGatewayProxyEvent, APIGatewayProxyResult } from 'aws-lambda';
 import { actorLabel, requireAuth } from '../../../shared/auth';
 import { metadataBucketName } from '../../../shared/config/metadataBucket';
 import { getMetadataSyncConfig } from '../../../shared/config/metadataSyncConfig';
+import { getSmusConfig } from '../../../shared/config/smusConfig';
 import { STATUS_CODES } from '../../../shared/constants/httpStatusCodes';
 import { ValidationError } from '../../../shared/errors/ValidationError';
+import { CacheService } from '../../../shared/services/cache/CacheService';
 import { jobFactory } from '../../../shared/services/jobs/JobFactory';
 import { JobStateService } from '../../../shared/services/jobs/JobStateService';
+import { settingsStore } from '../../../shared/services/settings/SettingsStore';
+import { SmusService } from '../../../shared/services/smus/SmusService';
 import { createResponse, errorResponse, successResponse } from '../../../shared/utils/cors';
 import { logger } from '../../../shared/utils/logger';
 import { emptyRecord, resolveConflict } from '../lib/merge';
@@ -26,7 +30,27 @@ function failed(event: APIGatewayProxyEvent, error: any, fallback: string): APIG
 }
 
 /**
- * Whether the sync is on, and the last preview and the last run.
+ * Which projects a pass covers, by name, and where each list is set: the
+ * producers picked for the sync, and the projects the SMUS export reads
+ * published listings from (none picked means every project).
+ */
+async function syncScope(producerIds: string[]) {
+  const smus = getSmusConfig();
+  const snapshot = smus.enabled
+    ? await new SmusService(CacheService.getInstance(), smus).getSnapshot().catch(() => null)
+    : null;
+  const named = (ids: string[]) =>
+    ids.map((id) => ({ id, name: snapshot?.projects.find((p) => p.id === id)?.name ?? id }));
+  return {
+    producers: named(producerIds),
+    producersFrom: settingsStore.source('metadataSync.projectIds'),
+    listings: named(smus.projectIds),
+    listingsFrom: settingsStore.source('smus.projectIds'),
+  };
+}
+
+/**
+ * Whether the sync is on, what it covers, and the last preview and the last run.
  * GET /api/metadata-sync/status
  */
 export async function getMetadataSyncStatus(
@@ -42,11 +66,15 @@ export async function getMetadataSyncStatus(
       });
     }
     const store = new MetadataSyncStore();
-    const [lastPreview, lastRun] = await Promise.all([
+    const [lastPreview, lastRun, scope] = await Promise.all([
       store.getReport('preview'),
       store.getReport('run'),
+      syncScope(config.projectIds),
     ]);
-    return successResponse(event, { success: true, data: { ...config, lastPreview, lastRun } });
+    return successResponse(event, {
+      success: true,
+      data: { ...config, scope, lastPreview, lastRun },
+    });
   } catch (error: any) {
     return failed(event, error, 'Failed to read the metadata sync status');
   }
