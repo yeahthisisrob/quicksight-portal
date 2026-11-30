@@ -7,14 +7,13 @@
  * the portal's: the panel shows the exact one-time command, like the SMUS
  * seat does. Nothing without SMUS: there is nothing governed to check.
  */
-import { ContentCopy, Refresh } from '@mui/icons-material';
-import { Box, Button, IconButton, Stack, Tooltip, Typography } from '@mui/material';
+import { Refresh } from '@mui/icons-material';
+import { Box, Button, Stack, Typography } from '@mui/material';
 import { useQuery } from '@tanstack/react-query';
-import { useSnackbar } from 'notistack';
 
 import { getApiErrorMessage } from '@/shared/api';
 import { type AthenaAccessReport, settingsApi } from '@/shared/api/modules/settings';
-import { Container, StatusIndicator } from '@/shared/design-system';
+import { CommandBlock, Container, StatusIndicator } from '@/shared/design-system';
 
 const ATHENA_ACCESS_QUERY_KEY = ['settings', 'athena-access'] as const;
 const NAME_WIDTH = 220;
@@ -72,56 +71,6 @@ function DatabaseRow({ database }: { database: Database }) {
       <Typography variant="caption" sx={{ color: 'text.secondary', flex: 1, minWidth: 0 }} noWrap>
         {detail}
       </Typography>
-    </Stack>
-  );
-}
-
-function CommandBlock({
-  label,
-  lines,
-  copyLabel,
-}: {
-  label: string;
-  lines: string[];
-  copyLabel: string;
-}) {
-  const { enqueueSnackbar } = useSnackbar();
-  const copy = async () => {
-    try {
-      await navigator.clipboard.writeText(lines.join('\n'));
-      enqueueSnackbar('Copied', { variant: 'success' });
-    } catch {
-      enqueueSnackbar('Could not copy; select the text instead', { variant: 'warning' });
-    }
-  };
-  return (
-    <Stack spacing={0.5}>
-      <Stack direction="row" spacing={1} sx={{ alignItems: 'center' }}>
-        <Typography variant="caption" sx={{ color: 'text.secondary', flex: 1 }}>
-          {label}
-        </Typography>
-        <Tooltip title={copyLabel}>
-          <IconButton size="small" aria-label={copyLabel} onClick={copy}>
-            <ContentCopy fontSize="small" />
-          </IconButton>
-        </Tooltip>
-      </Stack>
-      <Box
-        component="pre"
-        sx={(theme) => ({
-          m: 0,
-          px: 1.5,
-          py: 1,
-          borderRadius: 1,
-          backgroundColor: theme.palette.action.hover,
-          fontFamily: 'monospace',
-          fontSize: theme.typography.body2.fontSize,
-          whiteSpace: 'pre-wrap',
-          wordBreak: 'break-all',
-        })}
-      >
-        {lines.join('\n')}
-      </Box>
     </Stack>
   );
 }

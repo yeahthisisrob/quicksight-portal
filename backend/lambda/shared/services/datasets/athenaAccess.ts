@@ -33,7 +33,7 @@ export interface AthenaAccessReport {
 }
 
 const MAX_NAMED = 5;
-const DEFAULT_CATALOGS = new Set(['', 'awsdatacatalog']);
+export const DEFAULT_CATALOGS = new Set(['', 'awsdatacatalog']);
 
 /** `arn:aws:sts::1:assumed-role/Name/session` is the role `arn:aws:iam::1:role/Name`. */
 export function roleArnFromCaller(callerArn: string): string {
@@ -112,13 +112,22 @@ export async function athenaAccessReport(
   return { role, databases, commands, awsCli };
 }
 
-/** DESCRIBE on the database, then SELECT and DESCRIBE on every table in it, as the CLI takes them. */
-function grantCommands(role: string, database: string, catalog?: string): string[] {
+/**
+ * DESCRIBE on the database, then the given permissions on every table in it,
+ * as the CLI takes them: SELECT and DESCRIBE to query, DESCRIBE and ALTER to
+ * rewrite descriptions.
+ */
+export function grantCommands(
+  role: string,
+  database: string,
+  catalog?: string,
+  tablePermissions: readonly string[] = ['SELECT', 'DESCRIBE']
+): string[] {
   const principal = `--principal DataLakePrincipalIdentifier=${role}`;
   const id = catalog ? `"CatalogId":"${catalog}",` : '';
   return [
     `aws lakeformation grant-permissions ${principal} --permissions DESCRIBE --resource '{"Database":{${id}"Name":"${database}"}}'`,
-    `aws lakeformation grant-permissions ${principal} --permissions SELECT DESCRIBE --resource '{"Table":{${id}"DatabaseName":"${database}","TableWildcard":{}}}'`,
+    `aws lakeformation grant-permissions ${principal} --permissions ${tablePermissions.join(' ')} --resource '{"Table":{${id}"DatabaseName":"${database}","TableWildcard":{}}}'`,
   ];
 }
 

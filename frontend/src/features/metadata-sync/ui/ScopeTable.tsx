@@ -1,14 +1,14 @@
 /**
  * ScopeTable - what a metadata sync pass covered, by SMUS project and then by
  * Glue database, so a person can check it reached what they picked. A
- * producer picked in Settings covers every table asset it owns; any other
- * project is here for its published listings only. A database opens to the
+ * project picked to sync covers every table asset it owns; any other
+ * project is here for its published listings only. Why a picked project
+ * brought nothing is the access check's to say, live, not this report's. A database opens to the
  * tables that changed, each saying whether the text is the table's own or
  * its columns', and the places it went.
  */
 import { KeyboardArrowDown, KeyboardArrowRight } from '@mui/icons-material';
 import {
-  Alert,
   Box,
   Chip,
   Collapse,
@@ -30,7 +30,7 @@ import type {
 } from '@/shared/api/modules/metadataSync';
 import { StatusIndicator } from '@/shared/design-system';
 
-import { changedTables, emptyReason, grainOf, outcomeOf, projectTotals } from '../lib/scope';
+import { changedTables, grainOf, outcomeOf, projectTotals } from '../lib/scope';
 
 const COLUMNS = 4;
 const plural = (n: number, word: string) => `${n.toLocaleString()} ${word}${n === 1 ? '' : 's'}`;
@@ -138,7 +138,6 @@ function ProjectRows({
 }) {
   const [open, setOpen] = useState(project.picked);
   const totals = projectTotals(project);
-  const reason = emptyReason(project);
   return (
     <>
       <TableRow sx={{ bgcolor: 'action.hover' }}>
@@ -163,7 +162,7 @@ function ProjectRows({
               size="small"
               color={project.picked ? 'primary' : 'default'}
               variant={project.picked ? 'filled' : 'outlined'}
-              label={project.picked ? 'Producer: every table it owns' : 'Published listings only'}
+              label={project.picked ? 'Synced in full' : 'Published listings'}
             />
             {project.views > 0 && (
               <Typography variant="caption" color="text.secondary">
@@ -180,15 +179,6 @@ function ProjectRows({
           <Outcome counts={totals} preview={report.mode === 'preview'} />
         </TableCell>
       </TableRow>
-      {reason && (
-        <TableRow>
-          <TableCell colSpan={COLUMNS}>
-            <Alert severity="warning" sx={{ overflowWrap: 'anywhere' }}>
-              {reason}
-            </Alert>
-          </TableCell>
-        </TableRow>
-      )}
       {open &&
         project.databases.map((database) => (
           <DatabaseRows

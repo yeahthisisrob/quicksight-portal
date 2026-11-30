@@ -53,7 +53,7 @@ export function grainOf(table: MetadataSyncTableResult): string {
 export function outcomeOf(
   counts: Pick<MetadataSyncDatabaseGroup, 'tables' | 'writes' | 'conflicts' | 'failed'>,
   preview: boolean
-): { tone: 'success' | 'pending' | 'warning' | 'error'; label: string } {
+): { tone: 'success' | 'pending' | 'warning' | 'error' | 'stopped'; label: string } {
   if (counts.failed > 0)
     return { tone: 'error', label: `${plural(counts.failed, 'place')} failed` };
   if (counts.conflicts > 0) return { tone: 'warning', label: plural(counts.conflicts, 'conflict') };
@@ -63,7 +63,9 @@ export function outcomeOf(
       label: `${plural(counts.writes, 'field')} ${preview ? 'to write' : 'written'}`,
     };
   }
-  return { tone: 'success', label: counts.tables === 0 ? 'No tables' : 'In step' };
+  return counts.tables === 0
+    ? { tone: 'stopped', label: 'No tables' }
+    : { tone: 'success', label: 'In step' };
 }
 
 /** A project's databases summed, for its header row. */
@@ -77,13 +79,4 @@ export function projectTotals(project: MetadataSyncProjectGroup) {
     }),
     { tables: 0, writes: 0, conflicts: 0, failed: 0 }
   );
-}
-
-/** Why a picked project brought nothing, when it did: the one thing a person must fix. */
-export function emptyReason(project: MetadataSyncProjectGroup): string | null {
-  if (project.problem) return project.problem;
-  if (project.picked && project.assets === 0) {
-    return "No table assets the portal's role can see. DataZone shows a project's assets only to its members: give the role a contributor seat in it.";
-  }
-  return null;
 }

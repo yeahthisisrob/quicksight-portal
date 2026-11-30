@@ -28,6 +28,8 @@ interface RemoteOptions {
   emptyAction?: RemoteEmptyAction;
   /** Shown under a non-empty list: where the options came from. */
   sourceNote?: string;
+  /** A value typed in that is not in the list is kept as it is (an id the list cannot show). */
+  acceptsTyped?: boolean;
 }
 
 const EXPORT_DATE_FORMAT = 'MMM d, yyyy HH:mm';
@@ -57,13 +59,17 @@ const LOADERS: Record<string, () => Promise<RemoteOptions>> = {
     const source = result.exportedAt
       ? `Live from DataZone, plus the SMUS export at ${format(new Date(result.exportedAt), EXPORT_DATE_FORMAT)}.`
       : 'Live from DataZone. No SMUS export has run yet: pick projects, save, then run one.';
+    // DataZone lists a project only to its members, so the role's seat is what puts one here.
+    const missing =
+      "Don't see a project? Add the portal's role to it as a contributor in SMUS, or paste its project id and press Enter.";
     return {
       configured: result.configured,
       emptyDetail: [describeProjectDiagnostics(result.diagnostics), source]
         .filter(Boolean)
         .join(' '),
       emptyAction: RUN_EXPORT_ACTION,
-      sourceNote: source,
+      sourceNote: `${source} ${missing}`,
+      acceptsTyped: true,
       options: result.projects.map((p) => ({
         value: p.id,
         label: p.name,
@@ -163,15 +169,17 @@ export function RemoteMultiSelect({
   const byValue = new Map(options.map((o) => [o.value, o]));
   const selected: RemoteOption[] = value.map((v) => byValue.get(v) ?? { value: v, label: v });
   const notConfigured = query.data && !query.data.configured;
+  const typed = (o: RemoteOption | string) => (typeof o === 'string' ? o.trim() : o.value);
 
   return (
-    <Autocomplete
+    <Autocomplete<RemoteOption, true, false, boolean>
       multiple
+      freeSolo={query.data?.acceptsTyped ?? false}
       options={options}
       value={selected}
-      onChange={(_, next) => onChange(next.map((o) => o.value))}
-      getOptionLabel={(o) => o.label}
-      isOptionEqualToValue={(a, b) => a.value === b.value}
+      onChange={(_, next) => onChange([...new Set(next.map(typed).filter(Boolean))])}
+      getOptionLabel={(o) => (typeof o === 'string' ? o : o.label)}
+      isOptionEqualToValue={(a, b) => typed(a) === typed(b)}
       loading={query.isLoading}
       disabled={disabled || notConfigured}
       size="small"
@@ -194,8 +202,8 @@ export function RemoteMultiSelect({
             <Chip
               key={key}
               size="small"
-              label={item.label}
-              color={byValue.has(item.value) ? 'default' : 'warning'}
+              label={typeof item === 'string' ? item : item.label}
+              color={byValue.has(typed(item)) ? 'default' : 'warning'}
               {...chipProps}
             />
           );

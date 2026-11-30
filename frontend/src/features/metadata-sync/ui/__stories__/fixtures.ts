@@ -6,6 +6,7 @@
 import type { MockRoute } from '../../../../../.storybook/mocks/api';
 import type { JobMetadata } from '../../../../shared/api/modules/jobs';
 import type {
+  MetadataSyncAccess,
   MetadataSyncDatabaseGroup,
   MetadataSyncProjectGroup,
   MetadataSyncReport,
@@ -251,14 +252,64 @@ const ON = {
   smusConfigured: true,
   projectIds: ['proj-pipeline', 'proj-finance'],
   scope: {
-    producers: [
+    projects: [
       { id: 'proj-pipeline', name: 'Sales data' },
       { id: 'proj-finance', name: 'Finance data' },
     ],
-    producersFrom: 'stored' as const,
+    projectsFrom: 'stored' as const,
+    includeListings: true,
     listings: [{ id: 'proj-analytics', name: 'Analytics' }],
     listingsFrom: 'stored' as const,
   },
+};
+
+const ROLE = 'arn:aws:iam::111122223333:role/QuicksightPortalStack-LambdaRole';
+const dbAccess = (
+  database: string,
+  projects: string[],
+  tables: number,
+  read: MetadataSyncAccess['databases'][number]['read'],
+  write: MetadataSyncAccess['databases'][number]['write'],
+  missing: string[] = []
+) => ({ database, projects, tables, read, write, missing });
+
+/** One picked project the role is not a member of, one database granted to query but not to write. */
+const ACCESS_NEEDS_WORK: MetadataSyncAccess = {
+  role: ROLE,
+  writesDeployed: true,
+  projects: [
+    { projectId: 'proj-pipeline', name: 'Sales data', picked: true, assets: 30 },
+    { projectId: 'proj-finance', name: 'Finance data', picked: true, assets: 0 },
+    { projectId: 'proj-analytics', name: 'Analytics', picked: false, assets: 12 },
+  ],
+  databases: [
+    dbAccess('published_prod', ['Analytics'], 12, 'yes', 'iam'),
+    dbAccess('raw_sales', ['Sales data'], 12, 'yes', 'yes'),
+    dbAccess('sales_mart', ['Sales data'], 8, 'yes', 'yes'),
+    dbAccess('stg_sales', ['Sales data'], 10, 'yes', 'no', ['customers', 'orders', 'returns']),
+  ],
+  commands: ['just metadata-sync-grant "stg_sales"'],
+  seatCommand:
+    'just smus-grant dzd_example "Finance data" us-east-1 QuicksightPortalStack PROJECT_CONTRIBUTOR',
+  awsCli: [
+    `aws lakeformation grant-permissions --principal DataLakePrincipalIdentifier=${ROLE} --permissions DESCRIBE --resource '{"Database":{"Name":"stg_sales"}}'`,
+    `aws lakeformation grant-permissions --principal DataLakePrincipalIdentifier=${ROLE} --permissions DESCRIBE ALTER --resource '{"Table":{"DatabaseName":"stg_sales","TableWildcard":{}}}'`,
+  ],
+  problems: [],
+  checkedAt: ago(0),
+};
+
+export const ACCESS_READY: MetadataSyncAccess = {
+  ...ACCESS_NEEDS_WORK,
+  projects: ACCESS_NEEDS_WORK.projects.map((p) => ({ ...p, assets: p.assets || 4 })),
+  databases: ACCESS_NEEDS_WORK.databases.map((d) => ({
+    ...d,
+    write: d.write === 'no' ? 'yes' : d.write,
+    missing: [],
+  })),
+  commands: [],
+  awsCli: [],
+  seatCommand: undefined,
 };
 
 export const STATUS_OFF: MetadataSyncStatus = {
@@ -281,8 +332,9 @@ export const STATUS_NO_PRODUCERS: MetadataSyncStatus = {
   ...ON,
   projectIds: [],
   scope: {
-    producers: [],
-    producersFrom: 'default',
+    projects: [],
+    projectsFrom: 'default',
+    includeListings: true,
     listings: [
       { id: 'proj-analytics', name: 'Analytics' },
       { id: 'proj-finance', name: 'Finance data' },
@@ -312,7 +364,7 @@ export const STATUS_REFUSED: MetadataSyncStatus = {
 /** Status plus a pass that completes after a few polls and a conflict that can be settled. */
 export function metadataSyncRoutes(
   status: MetadataSyncStatus,
-  options: { statusError?: string } = {}
+  options: { statusError?: string; access?: MetadataSyncAccess } = {}
 ): MockRoute[] {
   let polls = 0;
   let current = status;
@@ -347,6 +399,11 @@ export function metadataSyncRoutes(
         options.statusError
           ? { status: 500, body: { success: false, error: options.statusError } }
           : { body: { success: true, data: current } },
+    },
+    {
+      method: 'get',
+      url: '/metadata-sync/access',
+      respond: () => ({ body: { success: true, data: options.access ?? ACCESS_NEEDS_WORK } }),
     },
     {
       method: 'post',

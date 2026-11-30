@@ -1027,6 +1027,26 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/metadata-sync/access": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * What the portal's role may do for the sync
+         * @description For everything the sync covers: whether the portal's role is a member of each project picked (DataZone shows a project's assets only to its members), whether the stack was deployed with the sync's write access, and per Glue database whether Lake Formation lets the role read (DESCRIBE) and rewrite (ALTER) the tables. The grants are a data lake admin's to make; the answer carries the command for whatever is missing. Reads DataZone, Glue and Lake Formation live, so it takes a few seconds.
+         */
+        get: operations["getMetadataSyncAccess"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/metadata-sync/sync": {
         parameters: {
             query?: never;
@@ -7119,14 +7139,62 @@ export interface components {
             /** @description The name in the last SMUS export, or the id when the export has not seen it. */
             name: string;
         };
-        /** @description What a pass covers before one runs, and where each list is set. */
+        /** @description What a pass covers before one runs, and where each choice is set. */
         MetadataSyncScope: {
-            /** @description Producer projects whose every table asset is synced (Settings › Metadata sync). */
-            producers: components["schemas"]["MetadataSyncProjectRef"][];
-            producersFrom: components["schemas"]["SettingSource"];
-            /** @description Projects the SMUS export reads published listings from (Settings › SMUS). Empty means every project. */
+            /** @description Projects to sync, every table asset each one owns (Settings › Metadata sync). */
+            projects: components["schemas"]["MetadataSyncProjectRef"][];
+            projectsFrom: components["schemas"]["SettingSource"];
+            /** @description The portal's own published listings are synced too. */
+            includeListings: boolean;
+            /** @description Projects the portal reads published listings from (Settings › SMUS). Empty means every project. */
             listings: components["schemas"]["MetadataSyncProjectRef"][];
             listingsFrom: components["schemas"]["SettingSource"];
+        };
+        MetadataSyncDatabaseAccess: {
+            database: string;
+            /** @description The Glue catalog id, when not the account's own. */
+            catalog?: string;
+            /** @description The projects whose tables are in this database, by name. */
+            projects: string[];
+            tables: number;
+            /**
+             * @description Whether the role sees the tables (Lake Formation DESCRIBE).
+             * @enum {string}
+             */
+            read: "yes" | "some" | "no" | "unknown";
+            /**
+             * @description Whether Lake Formation grants the role ALTER on the tables; iam when Lake Formation does not govern them and IAM alone decides.
+             * @enum {string}
+             */
+            write: "yes" | "some" | "no" | "iam" | "unknown";
+            /** @description Tables the role cannot read or write, at most a few. */
+            missing: string[];
+            error?: string;
+        };
+        MetadataSyncAccessProject: {
+            projectId: string;
+            name: string;
+            picked: boolean;
+            /** @description Table assets the role could see; none for a picked project usually means the role is not a member. */
+            assets: number;
+            problem?: string;
+        };
+        MetadataSyncAccess: {
+            /** @description The IAM role the portal runs as, the principal every grant names. */
+            role: string;
+            /** @description The stack was deployed with the sync's write access ("metadataSync" true in the CDK context). */
+            writesDeployed: boolean;
+            projects: components["schemas"]["MetadataSyncAccessProject"][];
+            databases: components["schemas"]["MetadataSyncDatabaseAccess"][];
+            /** @description One just metadata-sync-grant per catalog with something to grant; empty when nothing is. */
+            commands: string[];
+            /** @description The same grants as AWS CLI calls. */
+            awsCli: string[];
+            /** @description Gives the role a contributor seat in each picked project it found nothing in; absent when there is none. */
+            seatCommand?: string;
+            problems: string[];
+            /** Format: date-time */
+            checkedAt: string;
         };
         MetadataSyncResolveRequest: {
             database: string;
@@ -8783,6 +8851,31 @@ export interface operations {
                     };
                 };
             };
+            401: components["responses"]["Unauthorized"];
+        };
+    };
+    getMetadataSyncAccess: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The access check */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        success: boolean;
+                        data: components["schemas"]["MetadataSyncAccess"];
+                    };
+                };
+            };
+            400: components["responses"]["BadRequest"];
             401: components["responses"]["Unauthorized"];
         };
     };

@@ -57,7 +57,7 @@ For every table the SMUS export knows, the sync compares three things: the text 
 - **A conflict writes nothing.** A field edited differently in two places since the last sync is shown on the card with what each place says, and stays as it is everywhere until someone picks.
 - **A preview writes nothing.** It reports what a run would adopt and write, table by table.
 
-**Which tables.** The published listings the SMUS export read, always. Under Settings › Metadata sync you can also pick projects, and then every table asset those projects own is covered, published or not: the projects that own the pipeline tables. **A view follows its table.** A view that selects from exactly one table in scope is a pointer to it, so its SMUS asset is synced as one more asset of that table, for the columns the view has. Describe a pipeline table once, in Glue or in SMUS, and the words reach its Glue comments, its own asset and the asset of each view published over it. A view over several tables in scope is left alone, and a view's own Glue text is never written.
+**Which tables.** The sync has its own scope, apart from what the portal reads. Under Settings › Metadata sync, pick the **projects to sync**: every table asset each one owns is covered, published or not, usually the projects that produce your tables. **Also sync the portal's published listings** (on by default) adds the listings of the projects the portal reads (Settings › SMUS), such as contract views. A project appears in the picker once the portal's role is a member of it, which the sync needs anyway; a project id can also be pasted. **A view follows its table.** A view that selects from exactly one table in scope is a pointer to it, so its SMUS asset is synced as one more asset of that table, for the columns the view has. Describe a pipeline table once, in Glue or in SMUS, and the words reach its Glue comments, its own asset and the asset of each view published over it. A view over several tables in scope is left alone, and a view's own Glue text is never written.
 
 Glue takes column comments (cut to its 255 characters) and the table description; nothing else about the table is touched, and a write is retried when a load commits in between. SMUS takes the asset's name and description and its column business metadata form, with every other form sent back as it was, and a published asset is published again. Business names live in SMUS alone and are kept so a recreated asset gets them back. The kept text is one small document per table in the portal's bucket: no database, no queue, no extra function. It runs on the worker the exports already use, on demand from **Operations › Metadata sync** or on a cadence from Settings › Schedules.
 
@@ -74,7 +74,7 @@ just smus-grant dzd_xxxx "analytics_prod" us-east-1 QuicksightPortalStack PROJEC
 just metadata-sync-grant published_prod
 ```
 
-Then turn on **Settings › Metadata sync** and run a preview. A grant that is missing does not fail the run. The card groups what was refused by what is missing, the deploy flag, the Lake Formation grant or the project seat, with the tables it was refused on and the command that fixes it, and those tables are tried again next time.
+Then turn on **Settings › Metadata sync**. The card on **Operations** says what is synced and checks, before any pass, what the role may do: whether the write access is deployed, whether it has a seat in each project picked, and per database whether Lake Formation lets it read (DESCRIBE) and write (ALTER) the tables. Each thing missing comes with the command that fixes it. A grant that is missing does not fail the run. The card groups what was refused by what is missing, the deploy flag, the Lake Formation grant or the project seat, with the tables it was refused on and the command that fixes it, and those tables are tried again next time.
 
 ### The context graph and search
 
@@ -312,7 +312,7 @@ Contract-first via OpenAPI: `shared/schemas/api.openapi.yaml` defines every endp
 - `/api/playbooks/*` - the account-wide fixes: list, preview, run, rows and reports; custom playbook specs
 - `/api/data-catalog/*` - calculated fields with lineage and conflicts, columns tied to SMUS, the template library
 - `/api/smus/*` - status, the export, published assets with their linked datasets
-- `/api/metadata-sync/*` - whether it is on, a preview or a run, the last reports, settling a conflict
+- `/api/metadata-sync/*` - whether it is on and what it covers, what the role may do (`/access`), a preview or a run, the last reports, settling a conflict
 - `/api/assets/*`, `/api/export`, `/api/jobs/*` - inventory, archive and restore, exports, job status and results
 - `/api/activity/*`, `/api/ingestions` - views, viewers, the timeline, refresh history
 - `/api/folders`, `/api/users`, `/api/groups`, `/api/tags` - organisation and governance
