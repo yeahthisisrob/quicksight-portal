@@ -6,7 +6,6 @@ export type MetadataSyncStatus = components['schemas']['MetadataSyncStatus'];
 export type MetadataSyncReport = components['schemas']['MetadataSyncReport'];
 export type MetadataSyncTableResult = components['schemas']['MetadataSyncTableResult'];
 export type MetadataSyncConflict = components['schemas']['MetadataSyncConflict'];
-export type MetadataSyncSideResult = components['schemas']['MetadataSyncSideResult'];
 export type MetadataSyncMode = components['schemas']['MetadataSyncMode'];
 export type MetadataSyncResolveRequest = components['schemas']['MetadataSyncResolveRequest'];
 export type MetadataSyncProjectGroup = components['schemas']['MetadataSyncProjectGroup'];

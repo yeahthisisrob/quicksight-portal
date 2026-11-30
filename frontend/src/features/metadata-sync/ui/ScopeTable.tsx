@@ -10,6 +10,7 @@
 import { KeyboardArrowDown, KeyboardArrowRight } from '@mui/icons-material';
 import {
   Box,
+  Button,
   Chip,
   Collapse,
   IconButton,
@@ -51,14 +52,22 @@ function Outcome({
   );
 }
 
+/** Changed tables listed under a database before the rest go to the changes grid. */
+const TABLES_SHOWN = 25;
+
+/** Narrows the changes grid, e.g. to one database's tables. */
+type OnFilter = (text: string) => void;
+
 function DatabaseRows({
   report,
   project,
   database,
+  onFilter,
 }: {
   report: MetadataSyncReport;
   project: MetadataSyncProjectGroup;
   database: MetadataSyncDatabaseGroup;
+  onFilter: OnFilter;
 }) {
   const preview = report.mode === 'preview';
   const changed = changedTables(report, project, database);
@@ -104,7 +113,7 @@ function DatabaseRows({
             <Collapse in={open} unmountOnExit>
               <Table size="small" aria-label={`What changed in ${database.database}`}>
                 <TableBody>
-                  {changed.map((table) => (
+                  {changed.slice(0, TABLES_SHOWN).map((table) => (
                     <TableRow key={`${table.database}.${table.table}`}>
                       <TableCell sx={{ pl: 12 }}>{table.table}</TableCell>
                       <TableCell>{grainOf(table)}</TableCell>
@@ -119,6 +128,16 @@ function DatabaseRows({
                       </TableCell>
                     </TableRow>
                   ))}
+                  {changed.length > TABLES_SHOWN && (
+                    <TableRow>
+                      <TableCell colSpan={3} sx={{ pl: 12 }}>
+                        <Button size="small" onClick={() => onFilter(`${database.database}.`)}>
+                          {(changed.length - TABLES_SHOWN).toLocaleString()} more: show all of{' '}
+                          {database.database} in the changes below
+                        </Button>
+                      </TableCell>
+                    </TableRow>
+                  )}
                 </TableBody>
               </Table>
             </Collapse>
@@ -132,9 +151,11 @@ function DatabaseRows({
 function ProjectRows({
   report,
   project,
+  onFilter,
 }: {
   report: MetadataSyncReport;
   project: MetadataSyncProjectGroup;
+  onFilter: OnFilter;
 }) {
   const [open, setOpen] = useState(project.picked);
   const totals = projectTotals(project);
@@ -186,6 +207,7 @@ function ProjectRows({
             report={report}
             project={project}
             database={database}
+            onFilter={onFilter}
           />
         ))}
     </>
@@ -195,9 +217,11 @@ function ProjectRows({
 export function ScopeTable({
   report,
   groups,
+  onFilter,
 }: {
   report: MetadataSyncReport;
   groups: MetadataSyncProjectGroup[];
+  onFilter: OnFilter;
 }) {
   return (
     <Box sx={{ overflowX: 'auto' }}>
@@ -216,6 +240,7 @@ export function ScopeTable({
               key={project.projectId ?? project.name}
               report={report}
               project={project}
+              onFilter={onFilter}
             />
           ))}
         </TableBody>

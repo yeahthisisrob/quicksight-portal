@@ -3,7 +3,7 @@
  *
  *   tokens/      the source of truth (colours by purpose, space, radius, type)
  *   createAppTheme  the MUI theme built from the tokens, light and dark
- *   components/  primitives: CommandBlock, Container, PageHeader, StatusIndicator,
+ *   components/  primitives: CommandBlock, Container, FilterGrid, PageHeader, StatusIndicator,
  *                KeyValuePairs, EmptyState, SegmentedControl, TabBar, SectionNav, StatStrip
  *   theme.ts     deprecated aliases kept so older code keeps working
  *
@@ -14,6 +14,7 @@
 export * from './components/CommandBlock';
 export * from './components/Container';
 export * from './components/EmptyState';
+export * from './components/FilterGrid';
 export * from './components/KeyValuePairs';
 export * from './components/PageHeader';
 export * from './components/SectionNav';

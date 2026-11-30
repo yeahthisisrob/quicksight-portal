@@ -9,28 +9,16 @@ import {
   BugReportOutlined,
   ErrorOutlineOutlined,
   InfoOutlined,
-  Search,
   VerticalAlignBottom,
   WarningAmberOutlined,
 } from '@mui/icons-material';
-import {
-  Alert,
-  Box,
-  Chip,
-  InputAdornment,
-  Stack,
-  TextField,
-  ToggleButton,
-  ToggleButtonGroup,
-  Tooltip,
-  Typography,
-} from '@mui/material';
-import { DataGrid, type GridColDef, useGridApiRef } from '@mui/x-data-grid';
+import { Alert, Box, Chip, Stack, ToggleButton, Tooltip, Typography } from '@mui/material';
+import { type GridColDef, useGridApiRef } from '@mui/x-data-grid';
 import { format } from 'date-fns';
 import { type ReactNode, useEffect, useMemo, useState } from 'react';
 
 import type { JobLog } from '@/shared/api/modules/jobs';
-import { EmptyState, pal } from '@/shared/design-system';
+import { EmptyState, FilterGrid, FilterGridDetail, pal } from '@/shared/design-system';
 import type { AssetHueKey } from '@/shared/design-system/tokens';
 
 type Level = JobLog['level'];
@@ -57,7 +45,6 @@ const LEVELS: ReadonlyArray<{ value: Level; label: string; icon: ReactNode }> = 
 /** Debug is noise until asked for. */
 const DEFAULT_LEVELS: Level[] = ['error', 'warn', 'info'];
 const DEFAULT_HEIGHT = 420;
-const ROW_HEIGHT = 32;
 const ASSET_HUES = new Set<string>([
   'dashboard',
   'analysis',
@@ -98,9 +85,8 @@ function toRows(logs: JobLog[]): LogRow[] {
   });
 }
 
-function matches(row: LogRow, text: string): boolean {
-  const needle = text.trim().toLowerCase();
-  if (!needle) return true;
+/** `needle` comes trimmed and lower-cased. */
+function matches(row: LogRow, needle: string): boolean {
   return [row.message, row.assetType, row.assetId].some((v) => v?.toLowerCase().includes(needle));
 }
 
@@ -215,29 +201,15 @@ export function JobLogGrid({
   height = DEFAULT_HEIGHT,
 }: JobLogGridProps) {
   const apiRef = useGridApiRef();
-  const [levels, setLevels] = useState<Level[]>(DEFAULT_LEVELS);
-  const [text, setText] = useState('');
   const [stick, setStick] = useState(true);
-  const [selected, setSelected] = useState<number | null>(null);
-
   const rows = useMemo(() => toRows(logs), [logs]);
-  const counts = useMemo(() => {
-    const out: Record<Level, number> = { error: 0, warn: 0, info: 0, debug: 0 };
-    for (const row of rows) out[row.level] += 1;
-    return out;
-  }, [rows]);
-  const shown = useMemo(
-    () => rows.filter((row) => levels.includes(row.level) && matches(row, text)),
-    [rows, levels, text]
-  );
-  const detail = selected === null ? null : (rows[selected] ?? null);
 
-  // Following: keep the newest line in view as lines arrive.
+  // Following: keep the newest line shown in view as lines arrive.
   useEffect(() => {
-    if (follow && stick && shown.length > 0) {
-      apiRef.current?.scrollToIndexes({ rowIndex: shown.length - 1 });
-    }
-  }, [follow, stick, shown.length, apiRef]);
+    if (!follow || !stick || rows.length === 0) return;
+    const count = apiRef.current?.getAllRowIds().length ?? 0;
+    if (count > 0) apiRef.current?.scrollToIndexes({ rowIndex: count - 1 });
+  }, [follow, stick, rows.length, apiRef]);
 
   if (error && logs.length === 0) {
     return <Alert severity="error">{error}</Alert>;
@@ -257,104 +229,47 @@ export function JobLogGrid({
   }
 
   return (
-    <Stack spacing={1} data-testid="job-log">
-      <Stack direction="row" spacing={1} sx={{ alignItems: 'center', flexWrap: 'wrap', gap: 1 }}>
-        <ToggleButtonGroup
-          size="small"
-          value={levels}
-          onChange={(_, next: Level[]) => setLevels(next)}
-          aria-label="Levels shown"
-        >
-          {LEVELS.map((level) => (
-            <ToggleButton key={level.value} value={level.value} sx={{ gap: 0.5, px: 1.25 }}>
-              {level.icon}
-              {level.label}
-              <Box
-                component="span"
-                sx={{ color: 'text.secondary', fontVariantNumeric: 'tabular-nums' }}
-              >
-                {counts[level.value]}
-              </Box>
-            </ToggleButton>
-          ))}
-        </ToggleButtonGroup>
-        <TextField
-          size="small"
-          placeholder="Filter by message or asset"
-          value={text}
-          onChange={(e) => setText(e.target.value)}
-          sx={{ flex: 1, minWidth: 200 }}
-          slotProps={{
-            input: {
-              startAdornment: (
-                <InputAdornment position="start">
-                  <Search fontSize="small" />
-                </InputAdornment>
-              ),
-            },
-          }}
-        />
-        {follow && (
-          <Tooltip title={stick ? 'Following the newest line' : 'Follow the newest line'}>
-            <ToggleButton
-              size="small"
-              value="follow"
-              selected={stick}
-              onChange={() => setStick((s) => !s)}
-              aria-label="Follow the newest line"
-            >
-              <VerticalAlignBottom fontSize="small" />
-            </ToggleButton>
-          </Tooltip>
-        )}
-      </Stack>
+    <Stack spacing={1}>
       {error && <Alert severity="warning">{error}</Alert>}
-      <Box
-        sx={(theme) => ({
-          height,
-          '& .MuiDataGrid-root': { border: `1px solid ${pal(theme).line.divider}` },
-          '& .MuiDataGrid-cell:focus, & .MuiDataGrid-cell:focus-within': { outline: 'none' },
-        })}
-      >
-        <DataGrid<LogRow>
-          apiRef={apiRef}
-          rows={shown}
-          columns={COLUMNS}
-          loading={loading}
-          rowHeight={ROW_HEIGHT}
-          columnHeaderHeight={36}
-          density="compact"
-          disableColumnMenu
-          hideFooter
-          onRowClick={({ row }) => setSelected(row.id === selected ? null : row.id)}
-          getRowClassName={({ row }) => (row.id === selected ? 'Mui-selected' : '')}
-          aria-label="Job log"
-        />
-      </Box>
-      <Typography variant="caption" sx={{ color: 'text.secondary' }}>
-        {shown.length === rows.length
-          ? `${rows.length} lines`
-          : `${shown.length} of ${rows.length} lines`}
-        {detail?.details ? '' : ' · click a line for its details'}
-      </Typography>
-      {detail?.details && (
-        <Box
-          component="pre"
-          data-testid="job-log-details"
-          sx={(theme) => ({
-            m: 0,
-            p: 1.5,
-            maxHeight: 220,
-            overflow: 'auto',
-            fontSize: '0.75rem',
-            borderRadius: `${theme.shape.borderRadius}px`,
-            bgcolor: pal(theme).surface.container,
-            border: `1px solid ${pal(theme).line.divider}`,
-          })}
-        >
-          {JSON.stringify(detail.details, null, 2)}
-        </Box>
-      )}
+      <FilterGrid<LogRow, Level>
+        testId="job-log"
+        apiRef={apiRef}
+        rows={rows}
+        columns={COLUMNS}
+        kinds={LEVELS}
+        kindOf={(row) => row.level}
+        defaultKinds={DEFAULT_LEVELS}
+        matches={matches}
+        placeholder="Filter by message or asset"
+        noun="line"
+        ariaLabel="Job log"
+        loading={loading}
+        height={height}
+        toolbarEnd={
+          follow ? (
+            <Tooltip title={stick ? 'Following the newest line' : 'Follow the newest line'}>
+              <ToggleButton
+                size="small"
+                value="follow"
+                selected={stick}
+                onChange={() => setStick((s) => !s)}
+                aria-label="Follow the newest line"
+              >
+                <VerticalAlignBottom fontSize="small" />
+              </ToggleButton>
+            </Tooltip>
+          ) : undefined
+        }
+        renderDetail={(row) =>
+          row.details ? (
+            <FilterGridDetail testId="job-log-details">
+              <Box component="pre" sx={{ m: 0, fontSize: '0.75rem' }}>
+                {JSON.stringify(row.details, null, 2)}
+              </Box>
+            </FilterGridDetail>
+          ) : null
+        }
+      />
     </Stack>
   );
 }

@@ -344,6 +344,51 @@ export const STATUS_NO_PRODUCERS: MetadataSyncStatus = {
   lastPreview: null,
   lastRun: null,
 };
+/** A first pass over a large lake: thousands of edits to adopt and fields to write. */
+const MANY_TABLES = 2000;
+const MANY: MetadataSyncReport = {
+  ...PREVIEW,
+  totals: {
+    tables: 8664,
+    adoptions: MANY_TABLES,
+    conflicts: 1,
+    writes: MANY_TABLES * 2,
+    failed: 0,
+  },
+  tables: [
+    ...PREVIEW.tables,
+    ...Array.from({ length: MANY_TABLES }, (_, i) => ({
+      database: i % 2 ? 'raw_sales' : 'sales_mart',
+      table: `table_${String(i).padStart(4, '0')}`,
+      projectId: 'proj-pipeline',
+      adoptions: [
+        { key: 'id', field: 'description' as const, value: `Row id of table ${i}.`, from: 'glue' },
+      ],
+      conflicts: [],
+      sides: [
+        {
+          side: `smus:asset-${i}`,
+          kind: 'smus' as const,
+          label: `Table ${i}`,
+          outcome: 'would-write' as const,
+          writes: [
+            { key: 'id', field: 'description' as const, value: `Row id of table ${i}.` },
+            {
+              key: '#table',
+              field: 'description' as const,
+              value: `Table ${i}, one row per thing.`,
+            },
+          ],
+        },
+      ],
+    })),
+  ],
+};
+export const STATUS_MANY_CHANGES: MetadataSyncStatus = {
+  ...ON,
+  lastPreview: MANY,
+  lastRun: null,
+};
 export const STATUS_PREVIEWED: MetadataSyncStatus = {
   ...ON,
   lastPreview: PREVIEW,
