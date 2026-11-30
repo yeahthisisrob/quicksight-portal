@@ -20,6 +20,7 @@ import {
 } from '@aws-sdk/client-datazone';
 
 import { logger } from '../../shared/utils/logger';
+import { ADAPTIVE_RETRY } from './retry';
 
 /** One published catalog listing, flattened from the SearchListings shape. */
 export interface CatalogListing {
@@ -329,12 +330,18 @@ export function parseListingForms(
 const SEARCH_PAGE_SIZE = 50;
 /** Hard cap on catalog sweep size — a runaway-pagination backstop. */
 const MAX_LISTINGS = 5000;
+/**
+ * A project's own assets are read whole for the metadata sync, and a
+ * producer project can hold many thousands; this is only a runaway backstop,
+ * and reaching it is said in the log, never silent.
+ */
+const MAX_PROJECT_ASSETS = 100_000;
 
 export class DataZoneAdapter {
   private readonly client: DataZoneClient;
 
   public constructor(region: string) {
-    this.client = new DataZoneClient({ region });
+    this.client = new DataZoneClient({ region, ...ADAPTIVE_RETRY });
   }
 
   /**
@@ -499,7 +506,10 @@ export class DataZoneAdapter {
         }
       }
       nextToken = page.nextToken;
-    } while (nextToken && assets.length < MAX_LISTINGS);
+    } while (nextToken && assets.length < MAX_PROJECT_ASSETS);
+    if (nextToken) {
+      logger.warn('Project assets cut at the backstop', { projectId, kept: assets.length });
+    }
     return assets;
   }
 

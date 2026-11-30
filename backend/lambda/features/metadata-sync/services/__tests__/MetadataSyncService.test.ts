@@ -43,7 +43,16 @@ const asset = (assetId: string, description?: string): CatalogAsset => ({
 
 function harness() {
   const saved = new Map<string, TableRecord>();
-  const glue = { getTable: vi.fn(), updateTable: vi.fn().mockResolvedValue(undefined) };
+  const getTable = vi.fn();
+  const glue = {
+    getTable,
+    // A database read whole: whatever the test's getTable gives for it.
+    getTables: vi.fn(async (database: string, catalog?: string) => {
+      const table = await getTable(database, undefined, catalog);
+      return table ? [table] : [];
+    }),
+    updateTable: vi.fn().mockResolvedValue(undefined),
+  };
   const dataZone = { getAsset: vi.fn(), reviseAsset: vi.fn().mockResolvedValue(undefined) };
   const records = {
     getRecord: vi.fn(
@@ -314,5 +323,42 @@ describe('MetadataSyncService', () => {
       ['stg_sales', 0, 1],
     ]);
     expect(report.tables.map((t) => [t.database, t.projectId])).toEqual([['stg_sales', 'p-sales']]);
+  });
+
+  it('reads each database from Glue once, however many of its tables are in scope', async () => {
+    h.glue.getTables.mockResolvedValue([
+      { Name: 'orders', StorageDescriptor: { Columns: [] } },
+      { Name: 'returns', StorageDescriptor: { Columns: [] } },
+    ]);
+    h.dataZone.getAsset.mockImplementation(async (_domain: string, id: string) => asset(id));
+
+    const report = await h.service.run(pass('preview', [listing('a'), listing('b', 'returns')]));
+
+    expect(h.glue.getTables).toHaveBeenCalledTimes(1);
+    expect(report.totals.tables).toBe(2);
+  });
+
+  it('stops at the deadline, and a second slice does only what the first did not', async () => {
+    h.glue.getTables.mockResolvedValue(
+      ['t1', 't2', 't3'].map((Name) => ({ Name, StorageDescriptor: { Columns: [] } }))
+    );
+    h.dataZone.getAsset.mockImplementation(async (_domain: string, id: string) => asset(id));
+    const assets = [listing('a', 't1'), listing('b', 't2'), listing('c', 't3')];
+
+    const first = await h.service.pass({ ...pass('preview', assets), deadlineAt: 0 });
+    expect(first).toMatchObject({ complete: false, passed: [] });
+
+    const partial = await h.service.pass({
+      ...pass('preview', assets),
+      resume: [
+        {
+          result: { database: 'sales', table: 't1', adoptions: [], conflicts: [], sides: [] },
+          views: 0,
+        },
+      ],
+    });
+    expect(partial.complete).toBe(true);
+    expect(partial.passed.map((p) => p.result.table).sort()).toEqual(['t1', 't2', 't3']);
+    expect(h.dataZone.getAsset).toHaveBeenCalledTimes(2);
   });
 });

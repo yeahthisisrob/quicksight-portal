@@ -13,11 +13,13 @@ import {
   UpdateTableCommand,
 } from '@aws-sdk/client-glue';
 
+import { ADAPTIVE_RETRY } from './retry';
+
 export class GlueAdapter {
   private readonly client: GlueClient;
 
   public constructor(region: string, client?: GlueClient) {
-    this.client = client ?? new GlueClient({ region });
+    this.client = client ?? new GlueClient({ region, ...ADAPTIVE_RETRY });
   }
 
   /** The tables of a database this role is allowed to see; throws when the database itself is not. */
@@ -40,6 +42,28 @@ export class GlueAdapter {
       nextToken = page.NextToken;
     } while (nextToken);
     return names;
+  }
+
+  /**
+   * Every table of a database this role may see, whole, a page of up to 100
+   * at a time: one call stands for a hundred GetTable calls when a pass
+   * reads a whole database. Throws when the database itself is not visible.
+   */
+  public async getTables(database: string, catalogId?: string): Promise<Table[]> {
+    const tables: Table[] = [];
+    let nextToken: string | undefined;
+    do {
+      const page = await this.client.send(
+        new GetTablesCommand({
+          DatabaseName: database,
+          ...(catalogId ? { CatalogId: catalogId } : {}),
+          ...(nextToken ? { NextToken: nextToken } : {}),
+        })
+      );
+      tables.push(...(page.TableList ?? []));
+      nextToken = page.NextToken;
+    } while (nextToken);
+    return tables;
   }
 
   /** A table as it is now, or null when it does not exist. */

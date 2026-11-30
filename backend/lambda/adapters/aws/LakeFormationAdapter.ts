@@ -6,6 +6,8 @@
  */
 import { LakeFormationClient, ListPermissionsCommand } from '@aws-sdk/client-lakeformation';
 
+import { ADAPTIVE_RETRY } from './retry';
+
 /** One grant: on the database itself, on every table (`*`), or on one table. */
 export interface LakeFormationGrant {
   on: 'database' | 'all-tables' | 'table';
@@ -18,7 +20,7 @@ export class LakeFormationAdapter {
   private readonly client: LakeFormationClient;
 
   public constructor(region: string) {
-    this.client = new LakeFormationClient({ region });
+    this.client = new LakeFormationClient({ region, ...ADAPTIVE_RETRY });
   }
 
   /** Every grant the principal holds on the database and the tables in it. */

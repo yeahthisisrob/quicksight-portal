@@ -7,13 +7,31 @@
 import { metadataBucketName } from '../../../shared/config/metadataBucket';
 import { STATUS_CODES } from '../../../shared/constants/httpStatusCodes';
 import { S3Service } from '../../../shared/services/aws/S3Service';
+import type { PassTable } from '../lib/scopeGroups';
 import type { SyncMode, SyncReport, TableRecord } from '../types';
+import type { ResolvedScope } from './syncScope';
 
 const PREFIX = 'metadata-sync';
 
 const tableRecordKey = (database: string, table: string): string =>
   `${PREFIX}/tables/${encodeURIComponent(database)}/${encodeURIComponent(table)}.json`;
 const reportKey = (mode: SyncMode): string => `${PREFIX}/reports/latest-${mode}.json`;
+const checkpointKey = (jobId: string): string =>
+  `${PREFIX}/checkpoints/${encodeURIComponent(jobId)}.json`;
+
+/**
+ * Where a pass stopped before the worker's time ran out: the scope it
+ * resolved, so the next slice does not look it up again, and every table
+ * done so far. Kept until the pass finishes.
+ */
+export interface PassCheckpoint {
+  version: 1;
+  jobId: string;
+  startedAt: string;
+  snapshotAt: string;
+  scope: ResolvedScope;
+  passed: PassTable[];
+}
 
 const isMissing = (error: any): boolean =>
   error?.name === 'NoSuchKey' ||
@@ -49,6 +67,18 @@ export class MetadataSyncStore implements SyncRecords {
 
   public async putReport(report: SyncReport): Promise<void> {
     await this.s3.putObject(this.bucket, reportKey(report.mode), report);
+  }
+
+  public getCheckpoint(jobId: string): Promise<PassCheckpoint | null> {
+    return this.read<PassCheckpoint>(checkpointKey(jobId));
+  }
+
+  public async putCheckpoint(checkpoint: PassCheckpoint): Promise<void> {
+    await this.s3.putObject(this.bucket, checkpointKey(checkpoint.jobId), checkpoint);
+  }
+
+  public async deleteCheckpoint(jobId: string): Promise<void> {
+    await this.s3.deleteObject(this.bucket, checkpointKey(jobId));
   }
 
   private async read<T>(key: string): Promise<T | null> {
