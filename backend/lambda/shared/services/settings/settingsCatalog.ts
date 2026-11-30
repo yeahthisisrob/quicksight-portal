@@ -12,7 +12,7 @@
  */
 
 export type SettingValue = string | boolean | string[];
-type SettingSource = 'stored' | 'env' | 'default';
+export type SettingSource = 'stored' | 'env' | 'default';
 type SettingType = 'string' | 'text' | 'select' | 'multiselect' | 'boolean';
 
 /** Free-text guidance goes into model prompts; keep it to what a person would write. */

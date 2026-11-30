@@ -245,7 +245,21 @@ const RUN_REFUSED: MetadataSyncReport = {
   })),
 };
 
-const ON = { enabled: true, turnedOn: true, smusConfigured: true, projectIds: ['proj-pipeline'] };
+const ON = {
+  enabled: true,
+  turnedOn: true,
+  smusConfigured: true,
+  projectIds: ['proj-pipeline', 'proj-finance'],
+  scope: {
+    producers: [
+      { id: 'proj-pipeline', name: 'Sales data' },
+      { id: 'proj-finance', name: 'Finance data' },
+    ],
+    producersFrom: 'stored' as const,
+    listings: [{ id: 'proj-analytics', name: 'Analytics' }],
+    listingsFrom: 'stored' as const,
+  },
+};
 
 export const STATUS_OFF: MetadataSyncStatus = {
   enabled: false,
@@ -262,6 +276,22 @@ export const STATUS_NEEDS_SMUS: MetadataSyncStatus = {
   lastRun: null,
 };
 export const STATUS_NEVER_RUN: MetadataSyncStatus = { ...ON, lastPreview: null, lastRun: null };
+/** No producers picked yet, and the export's projects set by the deployment. */
+export const STATUS_NO_PRODUCERS: MetadataSyncStatus = {
+  ...ON,
+  projectIds: [],
+  scope: {
+    producers: [],
+    producersFrom: 'default',
+    listings: [
+      { id: 'proj-analytics', name: 'Analytics' },
+      { id: 'proj-finance', name: 'Finance data' },
+    ],
+    listingsFrom: 'env',
+  },
+  lastPreview: null,
+  lastRun: null,
+};
 export const STATUS_PREVIEWED: MetadataSyncStatus = {
   ...ON,
   lastPreview: PREVIEW,

@@ -7110,8 +7110,23 @@ export interface components {
             smusConfigured: boolean;
             /** @description Projects whose own assets are synced beside the published listings. */
             projectIds?: string[];
+            scope?: components["schemas"]["MetadataSyncScope"];
             lastPreview: components["schemas"]["MetadataSyncReport"] | null;
             lastRun: components["schemas"]["MetadataSyncReport"] | null;
+        };
+        MetadataSyncProjectRef: {
+            id: string;
+            /** @description The name in the last SMUS export, or the id when the export has not seen it. */
+            name: string;
+        };
+        /** @description What a pass covers before one runs, and where each list is set. */
+        MetadataSyncScope: {
+            /** @description Producer projects whose every table asset is synced (Settings › Metadata sync). */
+            producers: components["schemas"]["MetadataSyncProjectRef"][];
+            producersFrom: components["schemas"]["SettingSource"];
+            /** @description Projects the SMUS export reads published listings from (Settings › SMUS). Empty means every project. */
+            listings: components["schemas"]["MetadataSyncProjectRef"][];
+            listingsFrom: components["schemas"]["SettingSource"];
         };
         MetadataSyncResolveRequest: {
             database: string;

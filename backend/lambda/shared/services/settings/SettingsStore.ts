@@ -13,8 +13,11 @@ import { portal } from '../store/portalTable';
 import {
   buildSnapshot,
   effectiveValue,
+  resolveSetting,
+  type SettingSource,
   type SettingsSnapshot,
   type SettingValue,
+  settingSpec,
   validateUpdate,
 } from './settingsCatalog';
 
@@ -86,6 +89,12 @@ export class SettingsStore {
   /** Effective value of one key (stored -> env -> default). Sync; call load() first. */
   public get(key: string): SettingValue | undefined {
     return effectiveValue(key, this.stored(), this.env);
+  }
+
+  /** Where a key's effective value comes from: saved in Settings, an environment variable, or the default. */
+  public source(key: string): SettingSource {
+    const spec = settingSpec(key);
+    return spec ? resolveSetting(spec, this.stored(), this.env).source : 'default';
   }
 
   public getString(key: string): string {
