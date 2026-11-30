@@ -7039,9 +7039,38 @@ export interface components {
         MetadataSyncTableResult: {
             database: string;
             table: string;
+            /** @description The SMUS project that owns the table's asset, when the scope knew it. */
+            projectId?: string;
             adoptions: components["schemas"]["MetadataSyncAdoption"][];
             conflicts: components["schemas"]["MetadataSyncConflict"][];
             sides: components["schemas"]["MetadataSyncSideResult"][];
+        };
+        MetadataSyncDatabaseGroup: {
+            database: string;
+            tables: number;
+            /** @description Tables every place already agreed on. */
+            inStep: number;
+            /** @description Fields written, or to write in a preview. */
+            writes: number;
+            /** @description Of those, the fields on the table itself rather than a column. */
+            tableWrites: number;
+            conflicts: number;
+            failed: number;
+        };
+        MetadataSyncProjectGroup: {
+            /** @description Absent for tables whose owning project the scope did not know. */
+            projectId?: string;
+            name: string;
+            /** @description A producer picked under Settings, so every table asset it owns is in scope, not just its published listings. */
+            picked: boolean;
+            /** @description Table assets found for it - its own when picked, else its published listings. */
+            assets: number;
+            tables: number;
+            /** @description Views over one of its tables whose assets take that table's text. */
+            views: number;
+            /** @description Why its assets could not be listed, when they could not. */
+            problem?: string;
+            databases: components["schemas"]["MetadataSyncDatabaseGroup"][];
         };
         MetadataSyncReport: {
             version: number;
@@ -7069,6 +7098,8 @@ export interface components {
             };
             /** @description What could not be read while finding the tables in scope, in words. */
             problems?: string[];
+            /** @description Every project in scope, picked producers first, with its Glue databases. Absent on reports from before it was kept. */
+            groups?: components["schemas"]["MetadataSyncProjectGroup"][];
             /** @description Only the tables with an adoption, a conflict, a write or a failure. */
             tables: components["schemas"]["MetadataSyncTableResult"][];
         };

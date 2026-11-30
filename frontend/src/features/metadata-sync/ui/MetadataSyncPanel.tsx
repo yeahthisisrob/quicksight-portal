@@ -46,10 +46,12 @@ import {
 } from '@/shared/design-system';
 
 import { groupRefusals, type RefusalGroup } from '../lib/refusals';
+import { TABLE_KEY } from '../lib/scope';
 import { useMetadataSync } from '../model/useMetadataSync';
+import { ScopeTable } from './ScopeTable';
 
 const PROGRESS_MAX = 100;
-const TABLE_KEY = '#table';
+
 /** How many refused tables a group names before it counts the rest. */
 const TABLES_SHOWN = 6;
 /** A long description is shown cut; the whole text is in the title. */
@@ -307,22 +309,28 @@ function ReportView({
       />
       {!scoped && (
         <Typography variant="body2" color="text.secondary">
-          Covering the published listings only. To cover the tables a project owns without
-          publishing them, such as pipeline tables, pick the project under Settings › Metadata sync.
+          Covering the published listings only: those of the projects under Settings › SMUS ›
+          Projects to read from. To cover every table a project owns, published or not, pick it as a
+          producer under Settings › Metadata sync.
         </Typography>
       )}
-      {report.problems?.map((problem) => (
-        <Alert key={problem} severity="error">
-          <Typography variant="subtitle2">Some tables in scope could not be found</Typography>
-          <Typography variant="body2" sx={{ mt: 0.5, overflowWrap: 'anywhere' }}>
-            {problem}
-          </Typography>
-          <Typography variant="body2" sx={{ mt: 0.5 }}>
-            DataZone lists a project's assets only to its members: give the portal's role a
-            contributor seat in that project.
-          </Typography>
-        </Alert>
-      ))}
+      {report.groups && report.groups.length > 0 && (
+        <ScopeTable report={report} groups={report.groups} />
+      )}
+      {/* A project's own problem is said on its row; older reports have no rows to say it on. */}
+      {!report.groups?.length &&
+        report.problems?.map((problem) => (
+          <Alert key={problem} severity="error">
+            <Typography variant="subtitle2">Some tables in scope could not be found</Typography>
+            <Typography variant="body2" sx={{ mt: 0.5, overflowWrap: 'anywhere' }}>
+              {problem}
+            </Typography>
+            <Typography variant="body2" sx={{ mt: 0.5 }}>
+              DataZone lists a project's assets only to its members: give the portal's role a
+              contributor seat in that project.
+            </Typography>
+          </Alert>
+        ))}
       {refusals.map((group) => (
         <Refusal key={group.kind} group={group} />
       ))}
@@ -369,7 +377,7 @@ function ReportView({
           ))}
         </Box>
       )}
-      <ChangesTable report={report} />
+      {!report.groups?.length && <ChangesTable report={report} />}
       {report.tables.length === 0 && (
         <Alert severity="success" icon={false}>
           Every table says the same thing in every place.

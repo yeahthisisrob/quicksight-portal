@@ -6,6 +6,8 @@
 import type { MockRoute } from '../../../../../.storybook/mocks/api';
 import type { JobMetadata } from '../../../../shared/api/modules/jobs';
 import type {
+  MetadataSyncDatabaseGroup,
+  MetadataSyncProjectGroup,
   MetadataSyncReport,
   MetadataSyncStatus,
 } from '../../../../shared/api/modules/metadataSync';
@@ -16,6 +18,53 @@ const PROGRESS_STEP = 34;
 const ago = (hours: number) => new Date(Date.now() - hours * HOUR_MS).toISOString();
 const ASSET = 'smus:asset-orders';
 
+const db = (database: string, tables: number, inStep = tables): MetadataSyncDatabaseGroup => ({
+  database,
+  tables,
+  inStep,
+  writes: 0,
+  tableWrites: 0,
+  conflicts: 0,
+  failed: 0,
+});
+
+/** Two picked producers (one the role cannot see into) and a project with published listings. */
+const groups = (dirty: boolean): MetadataSyncProjectGroup[] => [
+  {
+    projectId: 'proj-pipeline',
+    name: 'Sales data',
+    picked: true,
+    assets: 31,
+    tables: 30,
+    views: 3,
+    databases: [
+      db('raw_sales', 12),
+      dirty
+        ? { ...db('stg_sales', 10, 8), writes: 4, tableWrites: 1, conflicts: 1 }
+        : db('stg_sales', 10),
+      db('sales_mart', 8),
+    ],
+  },
+  {
+    projectId: 'proj-finance',
+    name: 'Finance data',
+    picked: true,
+    assets: 0,
+    tables: 0,
+    views: 0,
+    databases: [],
+  },
+  {
+    projectId: 'proj-analytics',
+    name: 'Analytics',
+    picked: false,
+    assets: 12,
+    tables: 12,
+    views: 0,
+    databases: [db('published_prod', 9), db('sandbox', 3)],
+  },
+];
+
 const PREVIEW: MetadataSyncReport = {
   version: 1,
   mode: 'preview',
@@ -25,10 +74,12 @@ const PREVIEW: MetadataSyncReport = {
   finishedAt: ago(1),
   snapshotAt: ago(3),
   totals: { tables: 42, adoptions: 2, conflicts: 1, writes: 4, failed: 0 },
+  groups: groups(true),
   tables: [
     {
-      database: 'sales',
+      database: 'stg_sales',
       table: 'orders',
+      projectId: 'proj-pipeline',
       adoptions: [
         {
           key: 'order_id',
@@ -59,7 +110,7 @@ const PREVIEW: MetadataSyncReport = {
         {
           side: 'glue',
           kind: 'glue',
-          label: 'sales.orders',
+          label: 'stg_sales.orders',
           outcome: 'would-write',
           writes: [
             {
@@ -104,15 +155,16 @@ const PREVIEW: MetadataSyncReport = {
       ],
     },
     {
-      database: 'sales',
+      database: 'stg_sales',
       table: 'customers',
+      projectId: 'proj-pipeline',
       adoptions: [],
       conflicts: [],
       sides: [
         {
           side: 'glue',
           kind: 'glue',
-          label: 'sales.customers',
+          label: 'stg_sales.customers',
           outcome: 'would-write',
           writes: [
             { key: 'customer_id', field: 'description', value: 'The customer.' },
@@ -140,6 +192,7 @@ const RUN_CLEAN: MetadataSyncReport = {
   finishedAt: ago(5),
   snapshotAt: ago(6),
   totals: { tables: 42, adoptions: 0, conflicts: 0, writes: 0, failed: 0 },
+  groups: groups(false),
   tables: [],
 };
 
@@ -167,7 +220,7 @@ const RUN_REFUSED: MetadataSyncReport = {
     'The assets of project Pipeline could not be listed: AccessDeniedException: User is not permitted to perform operation: Search',
   ],
   tables: REFUSED_TABLES.map((table) => ({
-    database: 'sales',
+    database: 'stg_sales',
     table,
     adoptions: [],
     conflicts: [],
@@ -175,7 +228,7 @@ const RUN_REFUSED: MetadataSyncReport = {
       {
         side: 'glue',
         kind: 'glue' as const,
-        label: `sales.${table}`,
+        label: `stg_sales.${table}`,
         outcome: 'failed' as const,
         writes: [],
         error: `${LF_REFUSAL} ${table}`,
@@ -283,7 +336,7 @@ export function metadataSyncRoutes(
       respond: () => ({
         body: {
           success: true,
-          data: { database: 'sales', table: 'orders', key: 'placed_at', field: 'description' },
+          data: { database: 'stg_sales', table: 'orders', key: 'placed_at', field: 'description' },
         },
       }),
     },

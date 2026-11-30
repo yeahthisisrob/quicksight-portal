@@ -9,6 +9,8 @@ export type MetadataSyncConflict = components['schemas']['MetadataSyncConflict']
 export type MetadataSyncSideResult = components['schemas']['MetadataSyncSideResult'];
 export type MetadataSyncMode = components['schemas']['MetadataSyncMode'];
 export type MetadataSyncResolveRequest = components['schemas']['MetadataSyncResolveRequest'];
+export type MetadataSyncProjectGroup = components['schemas']['MetadataSyncProjectGroup'];
+export type MetadataSyncDatabaseGroup = components['schemas']['MetadataSyncDatabaseGroup'];
 
 /**
  * Metadata sync: table and column descriptions kept the same in Glue and

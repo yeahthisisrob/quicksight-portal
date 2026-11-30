@@ -283,4 +283,36 @@ describe('MetadataSyncService', () => {
       'The assets of project Pipeline could not be listed: AccessDenied',
     ]);
   });
+
+  it('groups the pass by project and database, and keeps a picked project that brought nothing', async () => {
+    h.glue.getTable.mockImplementation(async (database: string) =>
+      database === 'stg_sales' ? glueTable('The order.') : glueTable()
+    );
+    h.dataZone.getAsset.mockImplementation(async (_domain: string, id: string) => asset(id));
+
+    const report = await h.service.run({
+      ...pass('preview', [
+        { ...listing('raw', 'orders', 'raw_sales'), projectId: 'p-sales' },
+        { ...listing('stg', 'orders', 'stg_sales'), projectId: 'p-sales' },
+        { ...listing('pub', 'orders', 'misc'), projectId: 'p-consumer' },
+      ]),
+      projects: [
+        { projectId: 'p-sales', name: 'Sales', picked: true, assets: 2 },
+        { projectId: 'p-finance', name: 'Finance', picked: true, assets: 0 },
+        { projectId: 'p-consumer', name: 'Consumer', picked: false, assets: 1 },
+      ],
+    });
+
+    expect(report.groups?.map((g) => [g.name, g.picked, g.tables])).toEqual([
+      ['Finance', true, 0],
+      ['Sales', true, 2],
+      ['Consumer', false, 1],
+    ]);
+    const sales = report.groups?.find((g) => g.projectId === 'p-sales');
+    expect(sales?.databases.map((d) => [d.database, d.inStep, d.writes])).toEqual([
+      ['raw_sales', 1, 0],
+      ['stg_sales', 0, 1],
+    ]);
+    expect(report.tables.map((t) => [t.database, t.projectId])).toEqual([['stg_sales', 'p-sales']]);
+  });
 });

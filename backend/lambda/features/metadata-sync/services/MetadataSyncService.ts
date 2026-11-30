@@ -6,7 +6,7 @@
  *
  * A view that selects from exactly one table in scope is a pointer to it:
  * its asset is synced as one more asset of that table, limited to the
- * columns the view has, so text written on a pipeline table reaches the
+ * columns the view has, so text written on a producer's table reaches the
  * view people browse. A view's own Glue text is never written; whoever
  * publishes the view recreates it from SQL.
  *
@@ -22,6 +22,7 @@ import { errorMessage } from '../../../shared/utils/errorMessage';
 import { logger } from '../../../shared/utils/logger';
 import { glueShown, glueTableInput } from '../lib/glueText';
 import { applyWrites, baselineAfter, emptyRecord, mergeTable } from '../lib/merge';
+import { groupScope, type PassTable, type ScopeProject } from '../lib/scopeGroups';
 import { smusRevision, smusShown } from '../lib/smusText';
 import { isView, referencedTables, viewSql } from '../lib/viewSql';
 import {
@@ -61,6 +62,8 @@ interface PassInput {
   snapshotAt: string;
   /** What could not be read while finding the scope, carried into the report. */
   problems?: string[];
+  /** The projects the scope was built from, for the report's groups. */
+  projects?: readonly ScopeProject[];
   jobId?: string;
   startedBy?: string;
   progress?: (done: number, total: number) => Promise<void>;
@@ -78,6 +81,8 @@ interface TableScope {
   catalog?: string;
   database: string;
   table: string;
+  /** The project that owns the table's asset: the first asset that names one. */
+  projectId?: string;
   assets: ScopedAsset[];
 }
 
@@ -102,6 +107,7 @@ export function tablesInScope(assets: readonly ProjectAsset[]): TableScope[] {
       assets: [],
     };
     scope.catalog ??= asset.table.catalog;
+    scope.projectId ??= asset.projectId;
     scope.assets.push({ assetId: asset.assetId, label: asset.name });
     byTable.set(key, scope);
   }
@@ -182,14 +188,19 @@ export class MetadataSyncService {
       }
     });
     const scopes = foldViews(found, glue);
-    const results: TableResult[] = [];
+    const passed: PassTable[] = [];
     let done = 0;
     await this.pooled(scopes, async (scope) => {
-      results.push(await this.syncTable(scope, input.mode, glue.get(scope) ?? { table: null }));
+      const result = await this.syncTable(scope, input.mode, glue.get(scope) ?? { table: null });
+      passed.push({
+        result: { ...result, ...(scope.projectId ? { projectId: scope.projectId } : {}) },
+        views: scope.assets.filter((asset) => asset.columns).length,
+      });
       done += 1;
       await input.progress?.(done, scopes.length);
     });
 
+    const results = passed.map((p) => p.result);
     const tables = results
       .filter(
         (t) =>
@@ -208,6 +219,7 @@ export class MetadataSyncService {
       finishedAt: this.now().toISOString(),
       snapshotAt: input.snapshotAt,
       ...(input.problems?.length ? { problems: input.problems } : {}),
+      groups: groupScope(input.projects ?? [], passed),
       totals: {
         tables: scopes.length,
         adoptions: tables.reduce((n, t) => n + t.adoptions.length, 0),
