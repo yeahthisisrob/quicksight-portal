@@ -13,6 +13,7 @@ import {
   Box,
   Button,
   Chip,
+  Divider,
   LinearProgress,
   Stack,
   Table,
@@ -48,6 +49,7 @@ import {
 import { groupRefusals, type RefusalGroup } from '../lib/refusals';
 import { TABLE_KEY } from '../lib/scope';
 import { useMetadataSync } from '../model/useMetadataSync';
+import { AccessCheck } from './AccessCheck';
 import { ScopeTable } from './ScopeTable';
 import { SyncScope } from './SyncScope';
 
@@ -479,7 +481,16 @@ export function MetadataSyncPanel() {
       <Stack spacing={2.5}>
         {sync.startError && <Alert severity="error">{sync.startError}</Alert>}
         {sync.job && <JobProgress job={sync.job} />}
-        {status?.enabled && status.scope && <SyncScope scope={status.scope} />}
+        {status?.enabled && status.scope && (
+          <>
+            <SyncScope scope={status.scope} access={sync.access.data} />
+            <AccessCheck query={sync.access} />
+            <Divider />
+            <Typography variant="subtitle2" color="text.secondary">
+              Results
+            </Typography>
+          </>
+        )}
         {sync.status.isLoading ? (
           <LinearProgress />
         ) : sync.status.isError ? (
@@ -513,7 +524,7 @@ export function MetadataSyncPanel() {
             compact
             icon={<CompareArrows />}
             title="No preview yet"
-            description="A preview reads every table the SMUS export knows and says what a run would adopt and write. It changes nothing."
+            description="A preview reads every table in scope and says what a run would adopt and write. It changes nothing."
             action={
               <Button
                 variant="contained"

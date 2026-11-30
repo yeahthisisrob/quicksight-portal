@@ -20,6 +20,9 @@ import {
 import { type PollIntervalFn, useJobPolling } from '@/shared/hooks/useJobPolling';
 
 const STATUS_KEY = ['metadata-sync', 'status'] as const;
+const ACCESS_KEY = ['metadata-sync', 'access'] as const;
+/** The access check reads three services live; it is fetched again on asking, or after a pass. */
+const ACCESS_STALE_MS = 5 * 60_000;
 const EARLY_MS = 10_000;
 const EARLY_INTERVAL_MS = 1_000;
 const LATE_INTERVAL_MS = 3_000;
@@ -38,10 +41,18 @@ export function useMetadataSync() {
     queryFn: () => metadataSyncApi.getStatus(),
   });
 
-  const refresh = useCallback(
-    () => queryClient.invalidateQueries({ queryKey: STATUS_KEY }),
-    [queryClient]
-  );
+  const access = useQuery({
+    queryKey: ACCESS_KEY,
+    queryFn: () => metadataSyncApi.getAccess(),
+    enabled: status.data?.enabled === true,
+    staleTime: ACCESS_STALE_MS,
+    retry: false,
+  });
+
+  const refresh = useCallback(async () => {
+    await queryClient.invalidateQueries({ queryKey: STATUS_KEY });
+    await queryClient.invalidateQueries({ queryKey: ACCESS_KEY });
+  }, [queryClient]);
 
   const onComplete = useCallback(
     (job: JobMetadata) => {
@@ -93,6 +104,8 @@ export function useMetadataSync() {
 
   return {
     status,
+    /** Whether the role may do what the sync needs; `access.refetch()` checks again. */
+    access,
     start,
     /** Queued or processing. */
     running: starting !== null || isPolling,

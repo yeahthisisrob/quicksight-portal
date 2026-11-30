@@ -28,6 +28,7 @@
     "@aws-sdk/client-datazone": "^3.1173.0",
     "@aws-sdk/client-dynamodb": "^3.1173.0",
     "@aws-sdk/client-glue": "^3.1173.0",
+    "@aws-sdk/client-lakeformation": "^3.1179.0",
     "@aws-sdk/client-quicksight": "^3.1173.0",
     "@aws-sdk/client-s3": "^3.1173.0",
     "@aws-sdk/client-sqs": "^3.1173.0",

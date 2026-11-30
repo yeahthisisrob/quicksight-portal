@@ -2140,6 +2140,38 @@ paths:
         '401':
           $ref: '#/components/responses/Unauthorized'
 
+  /api/metadata-sync/access:
+    get:
+      operationId: getMetadataSyncAccess
+      tags: [Metadata sync]
+      summary: What the portal's role may do for the sync
+      description: >
+        For everything the sync covers: whether the portal's role is a
+        member of each project picked (DataZone shows a project's assets
+        only to its members), whether the stack was deployed with the
+        sync's write access, and per Glue database whether Lake Formation
+        lets the role read (DESCRIBE) and rewrite (ALTER) the tables. The
+        grants are a data lake admin's to make; the answer carries the
+        command for whatever is missing. Reads DataZone, Glue and Lake
+        Formation live, so it takes a few seconds.
+      responses:
+        '200':
+          description: The access check
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [success, data]
+                properties:
+                  success:
+                    type: boolean
+                  data:
+                    $ref: '#/components/schemas/MetadataSyncAccess'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+
   /api/metadata-sync/sync:
     post:
       operationId: postMetadataSync
@@ -14005,23 +14037,113 @@ components:
 
     MetadataSyncScope:
       type: object
-      description: What a pass covers before one runs, and where each list is set.
-      required: [producers, producersFrom, listings, listingsFrom]
+      description: What a pass covers before one runs, and where each choice is set.
+      required: [projects, projectsFrom, includeListings, listings, listingsFrom]
       properties:
-        producers:
+        projects:
           type: array
-          description: Producer projects whose every table asset is synced (Settings › Metadata sync).
+          description: Projects to sync, every table asset each one owns (Settings › Metadata sync).
           items:
             $ref: '#/components/schemas/MetadataSyncProjectRef'
-        producersFrom:
+        projectsFrom:
           $ref: '#/components/schemas/SettingSource'
+        includeListings:
+          type: boolean
+          description: The portal's own published listings are synced too.
         listings:
           type: array
-          description: Projects the SMUS export reads published listings from (Settings › SMUS). Empty means every project.
+          description: Projects the portal reads published listings from (Settings › SMUS). Empty means every project.
           items:
             $ref: '#/components/schemas/MetadataSyncProjectRef'
         listingsFrom:
           $ref: '#/components/schemas/SettingSource'
+
+    MetadataSyncDatabaseAccess:
+      type: object
+      required: [database, projects, tables, read, write, missing]
+      properties:
+        database:
+          type: string
+        catalog:
+          type: string
+          description: The Glue catalog id, when not the account's own.
+        projects:
+          type: array
+          description: The projects whose tables are in this database, by name.
+          items:
+            type: string
+        tables:
+          type: integer
+        read:
+          type: string
+          enum: ['yes', some, 'no', unknown]
+          description: Whether the role sees the tables (Lake Formation DESCRIBE).
+        write:
+          type: string
+          enum: ['yes', some, 'no', iam, unknown]
+          description: Whether Lake Formation grants the role ALTER on the tables; iam when Lake Formation does not govern them and IAM alone decides.
+        missing:
+          type: array
+          description: Tables the role cannot read or write, at most a few.
+          items:
+            type: string
+        error:
+          type: string
+
+    MetadataSyncAccessProject:
+      type: object
+      required: [projectId, name, picked, assets]
+      properties:
+        projectId:
+          type: string
+        name:
+          type: string
+        picked:
+          type: boolean
+        assets:
+          type: integer
+          description: Table assets the role could see; none for a picked project usually means the role is not a member.
+        problem:
+          type: string
+
+    MetadataSyncAccess:
+      type: object
+      required: [role, writesDeployed, projects, databases, commands, awsCli, problems, checkedAt]
+      properties:
+        role:
+          type: string
+          description: The IAM role the portal runs as, the principal every grant names.
+        writesDeployed:
+          type: boolean
+          description: The stack was deployed with the sync's write access ("metadataSync" true in the CDK context).
+        projects:
+          type: array
+          items:
+            $ref: '#/components/schemas/MetadataSyncAccessProject'
+        databases:
+          type: array
+          items:
+            $ref: '#/components/schemas/MetadataSyncDatabaseAccess'
+        commands:
+          type: array
+          description: One just metadata-sync-grant per catalog with something to grant; empty when nothing is.
+          items:
+            type: string
+        awsCli:
+          type: array
+          description: The same grants as AWS CLI calls.
+          items:
+            type: string
+        seatCommand:
+          type: string
+          description: Gives the role a contributor seat in each picked project it found nothing in; absent when there is none.
+        problems:
+          type: array
+          items:
+            type: string
+        checkedAt:
+          type: string
+          format: date-time
 
     MetadataSyncResolveRequest:
       type: object

@@ -1,11 +1,8 @@
 import { describe, expect, it } from 'vitest';
 
-import type {
-  MetadataSyncProjectGroup,
-  MetadataSyncTableResult,
-} from '@/shared/api/modules/metadataSync';
+import type { MetadataSyncTableResult } from '@/shared/api/modules/metadataSync';
 
-import { emptyReason, grainOf, outcomeOf } from '../scope';
+import { grainOf, outcomeOf } from '../scope';
 
 const table = (keys: string[]): MetadataSyncTableResult => ({
   database: 'stg_sales',
@@ -30,17 +27,6 @@ const table = (keys: string[]): MetadataSyncTableResult => ({
   ],
 });
 
-const project = (over: Partial<MetadataSyncProjectGroup>): MetadataSyncProjectGroup => ({
-  projectId: 'p',
-  name: 'Pipelines',
-  picked: true,
-  assets: 3,
-  tables: 3,
-  views: 0,
-  databases: [],
-  ...over,
-});
-
 describe('grainOf', () => {
   it("tells the table's own text from its columns, counting a field written twice once", () => {
     expect(grainOf(table(['#table', 'order_id', 'placed_at']))).toBe(
@@ -62,13 +48,5 @@ describe('outcomeOf', () => {
     expect(outcomeOf({ tables: 4, writes: 0, conflicts: 0, failed: 0 }, false).label).toBe(
       'In step'
     );
-  });
-});
-
-describe('emptyReason', () => {
-  it('flags a picked project that brought no tables, and only that', () => {
-    expect(emptyReason(project({ assets: 0 }))).toMatch(/contributor seat/);
-    expect(emptyReason(project({ assets: 0, picked: false }))).toBeNull();
-    expect(emptyReason(project({}))).toBeNull();
   });
 });

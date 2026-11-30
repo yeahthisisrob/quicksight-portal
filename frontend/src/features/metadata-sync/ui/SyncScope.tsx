@@ -1,39 +1,31 @@
 /**
- * SyncScope - what the metadata sync covers, before any pass runs, and where
- * to change it: the producer projects whose every table is synced, and the
- * projects the SMUS export reads published listings from. Each opens its own
- * section of Settings.
+ * SyncScope - what the metadata sync covers, before any pass runs, and
+ * where to change it. The sync has its own scope, apart from what the
+ * portal reads: the projects picked to sync, every table each one owns,
+ * and, when switched on, the portal's own published listings. When the
+ * access check has run, each picked project says how many tables the role
+ * found in it, and one it found nothing in is marked.
  */
-import { Edit } from '@mui/icons-material';
-import { Box, Button, Chip, Stack, Typography } from '@mui/material';
+import { Edit, WarningAmber } from '@mui/icons-material';
+import { Box, Button, Chip, Link, Stack, Typography } from '@mui/material';
+import type { ReactNode } from 'react';
 import { Link as RouterLink } from 'react-router-dom';
 
-import type { MetadataSyncStatus } from '@/shared/api/modules/metadataSync';
+import type { MetadataSyncAccess, MetadataSyncScope } from '@/shared/api/modules/metadataSync';
 
-type Scope = NonNullable<MetadataSyncStatus['scope']>;
-type Source = Scope['producersFrom'];
+const SET_BY_DEPLOYMENT = 'Set by the deployment. Saving a choice in Settings replaces it.';
+const SYNC_SETTINGS = '/settings?section=metadataSync';
 
-/** Where a list is set, in words, when it is not simply saved in Settings. */
-const FROM: Record<Source, string | null> = {
-  stored: null,
-  env: 'Set by the deployment. Saving a choice in Settings replaces it.',
-  default: null,
-};
-
-function ScopeRow({
+function Row({
   title,
-  projects,
-  empty,
-  from,
-  section,
+  children,
+  note,
   action,
 }: {
   title: string;
-  projects: Scope['producers'];
-  empty: string;
-  from: Source;
-  section: string;
-  action: string;
+  children: ReactNode;
+  note?: ReactNode;
+  action: ReactNode;
 }) {
   return (
     <Stack
@@ -43,59 +35,99 @@ function ScopeRow({
     >
       <Box sx={{ flex: 1, minWidth: 0 }}>
         <Typography variant="subtitle2">{title}</Typography>
-        {projects.length > 0 ? (
-          <Stack direction="row" sx={{ flexWrap: 'wrap', gap: 0.75, mt: 0.75 }}>
-            {projects.map((p) => (
-              <Chip key={p.id} size="small" label={p.name} title={p.id} />
-            ))}
-          </Stack>
-        ) : (
-          <Typography variant="body2" color="text.secondary" sx={{ mt: 0.5 }}>
-            {empty}
-          </Typography>
-        )}
-        {FROM[from] && (
+        <Box sx={{ mt: 0.75 }}>{children}</Box>
+        {note && (
           <Typography variant="caption" color="text.secondary" sx={{ display: 'block', mt: 0.75 }}>
-            {FROM[from]}
+            {note}
           </Typography>
         )}
       </Box>
-      <Button
-        component={RouterLink}
-        to={`/settings?section=${section}`}
-        size="small"
-        variant="outlined"
-        startIcon={<Edit />}
-        sx={{ flexShrink: 0, alignSelf: { xs: 'flex-start', sm: 'center' } }}
-      >
-        {action}
-      </Button>
+      <Box sx={{ flexShrink: 0, alignSelf: { xs: 'flex-start', sm: 'center' } }}>{action}</Box>
     </Stack>
   );
 }
 
-export function SyncScope({ scope }: { scope: Scope }) {
+const EditButton = ({ label }: { label: string }) => (
+  <Button
+    component={RouterLink}
+    to={SYNC_SETTINGS}
+    size="small"
+    variant="outlined"
+    startIcon={<Edit />}
+  >
+    {label}
+  </Button>
+);
+
+const names = (projects: MetadataSyncScope['listings']) => projects.map((p) => p.name).join(', ');
+
+export function SyncScope({
+  scope,
+  access,
+}: {
+  scope: MetadataSyncScope;
+  access?: MetadataSyncAccess;
+}) {
+  const found = new Map(access?.projects.filter((p) => p.picked).map((p) => [p.projectId, p]));
   return (
     <Box>
       <Typography variant="subtitle2" color="text.secondary" sx={{ mb: 0.5 }}>
         What's synced
       </Typography>
-      <ScopeRow
-        title="Producer projects: every table they own, published or not"
-        projects={scope.producers}
-        empty="None picked. Pick the projects that own your tables to sync them in full."
-        from={scope.producersFrom}
-        section="metadataSync"
-        action={scope.producers.length > 0 ? 'Change producers' : 'Pick producers'}
-      />
-      <ScopeRow
-        title="Published listings from"
-        projects={scope.listings}
-        empty="Every project in the domain."
-        from={scope.listingsFrom}
-        section="smus"
-        action="Change"
-      />
+      <Row
+        title="Projects to sync: every table each one owns"
+        note={scope.projectsFrom === 'env' ? SET_BY_DEPLOYMENT : undefined}
+        action={<EditButton label={scope.projects.length ? 'Edit projects' : 'Pick projects'} />}
+      >
+        {scope.projects.length > 0 ? (
+          <Stack direction="row" sx={{ flexWrap: 'wrap', gap: 0.75 }}>
+            {scope.projects.map((p) => {
+              const seen = found.get(p.id);
+              const blind = seen && (seen.assets === 0 || seen.problem);
+              return (
+                <Chip
+                  key={p.id}
+                  size="small"
+                  title={p.id}
+                  color={blind ? 'warning' : 'default'}
+                  variant={blind ? 'outlined' : 'filled'}
+                  icon={blind ? <WarningAmber /> : undefined}
+                  label={seen ? `${p.name} · ${seen.assets.toLocaleString()} tables` : p.name}
+                />
+              );
+            })}
+          </Stack>
+        ) : (
+          <Typography variant="body2" color="text.secondary">
+            None yet. Pick the projects whose tables you want kept in step, usually the ones that
+            produce them.
+          </Typography>
+        )}
+      </Row>
+      <Row
+        title="The portal's published listings"
+        note={
+          scope.includeListings ? (
+            <>
+              The projects the portal reads, set apart from the sync under{' '}
+              <Link component={RouterLink} to="/settings?section=smus">
+                Settings › SMUS
+              </Link>
+              .{scope.listingsFrom === 'env' ? ` ${SET_BY_DEPLOYMENT}` : ''}
+            </>
+          ) : undefined
+        }
+        action={<EditButton label="Edit" />}
+      >
+        <Typography
+          variant="body2"
+          color={scope.includeListings ? 'text.primary' : 'text.secondary'}
+        >
+          {scope.includeListings
+            ? `Included: ${scope.listings.length ? names(scope.listings) : 'every project the portal reads'}`
+            : 'Not included'}
+        </Typography>
+      </Row>
     </Box>
   );
 }

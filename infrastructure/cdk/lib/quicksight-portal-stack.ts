@@ -370,6 +370,10 @@ export class QuicksightPortalStack extends Stack {
           'glue:GetPartition',
           'glue:GetPartitions',
           'lakeformation:GetDataAccess',
+          // The role's own grants, so the metadata sync card can say what is
+          // missing before a pass fails on it. Lake Formation shows a caller
+          // only the permissions it holds itself.
+          'lakeformation:ListPermissions',
         ],
         resources: ['*'],
       })
@@ -386,7 +390,8 @@ export class QuicksightPortalStack extends Stack {
     // Settings without this fails each write with the refusal AWS gave.
     // True from cdk.context.json, 'true' from -c on the command line.
     const metadataSyncCtx = this.node.tryGetContext('metadataSync');
-    if (metadataSyncCtx === true || metadataSyncCtx === 'true') {
+    const metadataSyncWrites = metadataSyncCtx === true || metadataSyncCtx === 'true';
+    if (metadataSyncWrites) {
       lambdaRole.addToPolicy(
         new PolicyStatement({
           effect: Effect.ALLOW,
@@ -439,6 +444,8 @@ export class QuicksightPortalStack extends Stack {
       COGNITO_USER_POOL_ID: userPool.userPoolId,
       ...(smusDomainId ? { SMUS_DOMAIN_ID: smusDomainId } : {}),
       ...(smusPortalUrl ? { SMUS_PORTAL_URL: smusPortalUrl } : {}),
+      // The metadata sync card says whether the write access above is deployed.
+      ...(metadataSyncWrites ? { METADATA_SYNC_WRITES: 'true' } : {}),
     };
 
     const apiLambda = new LambdaFunction(this, 'ApiLambda', {

@@ -139,12 +139,21 @@ export const SETTINGS_CATALOG: SettingGroupSpec[] = [
       },
       {
         key: 'metadataSync.projectIds',
-        label: 'Producer projects whose tables are synced',
+        label: 'Projects to sync',
         description:
-          "The sync always covers the published listings the SMUS export read (Settings › SMUS › Projects to read from). Pick producer projects here to also cover every table asset they own, published or not. A view that selects from one of those tables then takes that table's descriptions on its own asset, wherever it is published. The role must be a contributor of each project picked. Empty means published listings only.",
+          "Every table asset each project owns is kept in step, published or not: usually the projects that produce your tables. This is separate from the projects the portal reads (SMUS › Projects to read from). A project is listed once the portal's role is a member of it, which the sync needs anyway: add the role as a contributor in SMUS, or paste the project id.",
         type: 'multiselect',
         envVar: 'METADATA_SYNC_PROJECT_IDS',
         optionsFrom: '/settings/smus/projects',
+      },
+      {
+        key: 'metadataSync.includeListings',
+        label: "Also sync the portal's published listings",
+        description:
+          "The published listings of the projects the portal reads, such as contract views. A view over one synced table takes that table's descriptions either way, when its own project is synced or this is on.",
+        type: 'boolean',
+        envVar: 'METADATA_SYNC_INCLUDE_LISTINGS',
+        default: true,
       },
     ],
   },

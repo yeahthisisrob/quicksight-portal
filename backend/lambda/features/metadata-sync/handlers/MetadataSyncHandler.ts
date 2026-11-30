@@ -1,5 +1,9 @@
 import type { APIGatewayProxyEvent, APIGatewayProxyResult } from 'aws-lambda';
 
+import { DataZoneAdapter } from '../../../adapters/aws/DataZoneAdapter';
+import { GlueAdapter } from '../../../adapters/aws/GlueAdapter';
+import { LakeFormationAdapter } from '../../../adapters/aws/LakeFormationAdapter';
+import { StsAdapter } from '../../../adapters/aws/StsAdapter';
 import { actorLabel, requireAuth } from '../../../shared/auth';
 import { metadataBucketName } from '../../../shared/config/metadataBucket';
 import { getMetadataSyncConfig } from '../../../shared/config/metadataSyncConfig';
@@ -7,6 +11,7 @@ import { getSmusConfig } from '../../../shared/config/smusConfig';
 import { STATUS_CODES } from '../../../shared/constants/httpStatusCodes';
 import { ValidationError } from '../../../shared/errors/ValidationError';
 import { CacheService } from '../../../shared/services/cache/CacheService';
+import { roleArnFromCaller } from '../../../shared/services/datasets/athenaAccess';
 import { jobFactory } from '../../../shared/services/jobs/JobFactory';
 import { JobStateService } from '../../../shared/services/jobs/JobStateService';
 import { settingsStore } from '../../../shared/services/settings/SettingsStore';
@@ -14,7 +19,9 @@ import { SmusService } from '../../../shared/services/smus/SmusService';
 import { createResponse, errorResponse, successResponse } from '../../../shared/utils/cors';
 import { logger } from '../../../shared/utils/logger';
 import { emptyRecord, resolveConflict } from '../lib/merge';
+import { checkAccess } from '../services/accessCheck';
 import { MetadataSyncStore } from '../services/MetadataSyncStore';
+import { resolveScope } from '../services/syncScope';
 import { SYNC_FIELDS, type SyncField, type SyncMode } from '../types';
 
 const NOT_ENABLED = 'Metadata sync is turned off: turn it on in Settings first';
@@ -29,21 +36,25 @@ function failed(event: APIGatewayProxyEvent, error: any, fallback: string): APIG
   );
 }
 
+const snapshotOf = (smus: ReturnType<typeof getSmusConfig>) =>
+  smus.enabled
+    ? new SmusService(CacheService.getInstance(), smus).getSnapshot().catch(() => null)
+    : Promise.resolve(null);
+
 /**
- * Which projects a pass covers, by name, and where each list is set: the
- * producers picked for the sync, and the projects the SMUS export reads
- * published listings from (none picked means every project).
+ * What a pass covers, by name, and where each choice is set: the projects
+ * picked to sync, and whether the portal's own published listings (the
+ * projects its SMUS export reads; none picked means every project) come too.
  */
-async function syncScope(producerIds: string[]) {
+async function syncScope(config: ReturnType<typeof getMetadataSyncConfig>) {
   const smus = getSmusConfig();
-  const snapshot = smus.enabled
-    ? await new SmusService(CacheService.getInstance(), smus).getSnapshot().catch(() => null)
-    : null;
+  const snapshot = await snapshotOf(smus);
   const named = (ids: string[]) =>
     ids.map((id) => ({ id, name: snapshot?.projects.find((p) => p.id === id)?.name ?? id }));
   return {
-    producers: named(producerIds),
-    producersFrom: settingsStore.source('metadataSync.projectIds'),
+    projects: named(config.projectIds),
+    projectsFrom: settingsStore.source('metadataSync.projectIds'),
+    includeListings: config.includeListings,
     listings: named(smus.projectIds),
     listingsFrom: settingsStore.source('smus.projectIds'),
   };
@@ -69,7 +80,7 @@ export async function getMetadataSyncStatus(
     const [lastPreview, lastRun, scope] = await Promise.all([
       store.getReport('preview'),
       store.getReport('run'),
-      syncScope(config.projectIds),
+      syncScope(config),
     ]);
     return successResponse(event, {
       success: true,
@@ -77,6 +88,54 @@ export async function getMetadataSyncStatus(
     });
   } catch (error: any) {
     return failed(event, error, 'Failed to read the metadata sync status');
+  }
+}
+
+/**
+ * Whether the portal's role can do what the sync needs, for everything in
+ * scope: project membership, the stack's write access, and per database
+ * Lake Formation's DESCRIBE and ALTER, with the grant to run for the rest.
+ * GET /api/metadata-sync/access
+ */
+export async function getMetadataSyncAccess(
+  event: APIGatewayProxyEvent
+): Promise<APIGatewayProxyResult> {
+  try {
+    await requireAuth(event);
+    const config = getMetadataSyncConfig();
+    if (!config.enabled) {
+      return errorResponse(
+        event,
+        STATUS_CODES.BAD_REQUEST,
+        config.turnedOn ? NEEDS_SMUS : NOT_ENABLED
+      );
+    }
+    const smus = getSmusConfig();
+    const [snapshot, caller] = await Promise.all([
+      snapshotOf(smus),
+      new StsAdapter(smus.region).getCallerIdentity(),
+    ]);
+    const scope = await resolveScope({
+      config,
+      snapshot,
+      dataZone: new DataZoneAdapter(smus.region),
+      domainId: smus.domainId,
+    });
+    const glue = new GlueAdapter(smus.region);
+    const lakeFormation = new LakeFormationAdapter(smus.region);
+    const report = await checkAccess({
+      scope,
+      role: roleArnFromCaller(caller.arn),
+      writesDeployed: process.env.METADATA_SYNC_WRITES === 'true',
+      domain: { id: smus.domainId, region: smus.region },
+      readers: {
+        listTableNames: (database, catalog) => glue.listTableNames(database, catalog),
+        listGrants: (role, database, catalog) => lakeFormation.listGrants(role, database, catalog),
+      },
+    });
+    return successResponse(event, { success: true, data: report });
+  } catch (error: any) {
+    return failed(event, error, 'Failed to check the metadata sync access');
   }
 }
 

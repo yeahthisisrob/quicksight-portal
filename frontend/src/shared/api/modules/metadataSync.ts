@@ -11,6 +11,9 @@ export type MetadataSyncMode = components['schemas']['MetadataSyncMode'];
 export type MetadataSyncResolveRequest = components['schemas']['MetadataSyncResolveRequest'];
 export type MetadataSyncProjectGroup = components['schemas']['MetadataSyncProjectGroup'];
 export type MetadataSyncDatabaseGroup = components['schemas']['MetadataSyncDatabaseGroup'];
+export type MetadataSyncScope = components['schemas']['MetadataSyncScope'];
+export type MetadataSyncAccess = components['schemas']['MetadataSyncAccess'];
+export type MetadataSyncDatabaseAccess = components['schemas']['MetadataSyncDatabaseAccess'];
 
 /**
  * Metadata sync: table and column descriptions kept the same in Glue and
@@ -22,6 +25,14 @@ export const metadataSyncApi = {
     return unwrap(
       await client.GET('/api/metadata-sync/status'),
       'Failed to fetch the metadata sync status'
+    );
+  },
+
+  /** What the portal's role may do for everything in scope, checked live: membership, write access, grants. */
+  async getAccess() {
+    return unwrap(
+      await client.GET('/api/metadata-sync/access'),
+      'Failed to check the metadata sync access'
     );
   },
 

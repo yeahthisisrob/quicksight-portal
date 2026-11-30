@@ -2,6 +2,7 @@ import type { Meta, StoryObj } from '@storybook/react-vite';
 
 import { MockedApi } from '../../../../.storybook/mocks/api';
 import {
+  ACCESS_READY,
   metadataSyncRoutes,
   STATUS_IN_STEP,
   STATUS_NEEDS_SMUS,
@@ -75,6 +76,15 @@ export const NeverRun: Story = {
 export const NoProducers: Story = {
   render: () => (
     <MockedApi routes={metadataSyncRoutes(STATUS_NO_PRODUCERS)}>
+      <MetadataSyncPanel />
+    </MockedApi>
+  ),
+};
+
+/** Every project seen into, every database granted: ready to run. */
+export const Ready: Story = {
+  render: () => (
+    <MockedApi routes={metadataSyncRoutes(STATUS_IN_STEP, { access: ACCESS_READY })}>
       <MetadataSyncPanel />
     </MockedApi>
   ),

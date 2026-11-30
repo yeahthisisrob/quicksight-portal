@@ -13,8 +13,10 @@ export interface MetadataSyncConfig {
   /** What Settings says, whether or not SMUS is there to read. */
   turnedOn: boolean;
   smusConfigured: boolean;
-  /** Projects whose own assets are synced, published or not, beside the published listings. */
+  /** Projects to sync: every table asset each one owns, published or not. */
   projectIds: string[];
+  /** Also sync the published listings the portal reads (its SMUS export). */
+  includeListings: boolean;
 }
 
 export function getMetadataSyncConfig(): MetadataSyncConfig {
@@ -25,5 +27,6 @@ export function getMetadataSyncConfig(): MetadataSyncConfig {
     turnedOn,
     smusConfigured,
     projectIds: settingsStore.getList('metadataSync.projectIds'),
+    includeListings: settingsStore.get('metadataSync.includeListings') !== false,
   };
 }

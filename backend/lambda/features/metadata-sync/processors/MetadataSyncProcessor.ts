@@ -3,7 +3,7 @@
  * over every table in the SMUS snapshot, narrated into the job log, with
  * the report written for the Operations page.
  */
-import { DataZoneAdapter, type ProjectAsset } from '../../../adapters/aws/DataZoneAdapter';
+import { DataZoneAdapter } from '../../../adapters/aws/DataZoneAdapter';
 import { GlueAdapter } from '../../../adapters/aws/GlueAdapter';
 import { getMetadataSyncConfig } from '../../../shared/config/metadataSyncConfig';
 import { getSmusConfig } from '../../../shared/config/smusConfig';
@@ -11,11 +11,10 @@ import { CacheService } from '../../../shared/services/cache/CacheService';
 import type { JobStateService } from '../../../shared/services/jobs/JobStateService';
 import { settingsStore } from '../../../shared/services/settings/SettingsStore';
 import { SmusService } from '../../../shared/services/smus/SmusService';
-import { errorMessage } from '../../../shared/utils/errorMessage';
 import { logger } from '../../../shared/utils/logger';
-import type { ScopeProject } from '../lib/scopeGroups';
 import { MetadataSyncService } from '../services/MetadataSyncService';
 import { MetadataSyncStore } from '../services/MetadataSyncStore';
+import { resolveScope } from '../services/syncScope';
 import type { SyncMode, SyncReport } from '../types';
 
 const PROGRESS = { started: 5, read: 10, done: 100 } as const;
@@ -57,9 +56,6 @@ export class MetadataSyncProcessor {
     }
     const smus = getSmusConfig();
     const snapshot = await new SmusService(CacheService.getInstance(), smus).getSnapshot();
-    if (!snapshot) {
-      throw new Error('No SMUS snapshot yet: run the SMUS export first');
-    }
 
     await this.jobStateService.updateJobStatus(this.jobId, {
       status: 'processing',
@@ -68,63 +64,16 @@ export class MetadataSyncProcessor {
     });
 
     const dataZone = new DataZoneAdapter(smus.region);
-    const projectName = (id: string) => snapshot.projects.find((p) => p.id === id)?.name ?? id;
-    // The published listings the export read, then every asset of the projects picked.
-    const assets: ProjectAsset[] = snapshot.listings.flatMap((listing) =>
-      listing.table
-        ? [
-            {
-              assetId: listing.assetId,
-              name: listing.name,
-              ...(listing.owningProjectId ? { projectId: listing.owningProjectId } : {}),
-              table: listing.table,
-            },
-          ]
-        : []
-    );
-    const projects = new Map<string, ScopeProject>();
-    for (const asset of assets) {
-      if (!asset.projectId) continue;
-      const project = projects.get(asset.projectId) ?? {
-        projectId: asset.projectId,
-        name: projectName(asset.projectId),
-        picked: false,
-        assets: 0,
-      };
-      project.assets += 1;
-      projects.set(asset.projectId, project);
-    }
-    await this.jobStateService.logInfo(
-      this.jobId,
-      `Published listings from the SMUS export: ${assets.length} tables across ${projects.size} projects`
-    );
-    const problems: string[] = [];
-    for (const projectId of config.projectIds) {
-      const name = projectName(projectId);
-      const project: ScopeProject = { projectId, name, picked: true, assets: 0 };
-      projects.set(projectId, project);
-      try {
-        const owned = await dataZone.listProjectAssets(smus.domainId, projectId);
-        assets.push(...owned);
-        project.assets = owned.length;
-        await this.jobStateService.logInfo(
-          this.jobId,
-          `Project ${name}: ${owned.length} table assets`
-        );
-        if (owned.length === 0) {
-          // DataZone answers a non-member's search with nothing, not a refusal.
-          await this.jobStateService.logWarn(
-            this.jobId,
-            `Project ${name} has no table assets the portal's role can see`
-          );
-        }
-      } catch (error) {
-        const reason = `The assets of project ${name} could not be listed: ${errorMessage(error)}`;
-        problems.push(reason);
-        project.problem = reason;
-        await this.jobStateService.logWarn(this.jobId, reason);
-      }
-    }
+    const { assets, projects, problems } = await resolveScope({
+      config,
+      snapshot,
+      dataZone,
+      domainId: smus.domainId,
+      note: (level, message) =>
+        level === 'warn'
+          ? this.jobStateService.logWarn(this.jobId, message)
+          : this.jobStateService.logInfo(this.jobId, message),
+    });
 
     const store = new MetadataSyncStore();
     const service = new MetadataSyncService(
@@ -136,9 +85,9 @@ export class MetadataSyncProcessor {
     const report = await service.run({
       mode,
       assets,
-      snapshotAt: snapshot.exportedAt,
+      snapshotAt: snapshot?.exportedAt ?? new Date().toISOString(),
       problems,
-      projects: [...projects.values()],
+      projects,
       jobId: this.jobId,
       startedBy,
       progress: async (done, total) => {
