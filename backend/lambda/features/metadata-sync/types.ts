@@ -14,7 +14,6 @@
  * showed after the last sync, and what each place shows now. A place that
  * differs from what the sync left there was edited by hand.
  */
-
 /** A place the text lives: `glue`, or `smus:<asset id>` for one asset of the table. */
 export type SideId = string;
 export type SideKind = 'glue' | 'smus';
@@ -108,12 +107,45 @@ export interface SideResult {
 export interface TableResult {
   database: string;
   table: string;
+  /** The SMUS project that owns the table's asset, when the scope knew it. */
+  projectId?: string;
   adoptions: Adoption[];
   conflicts: Conflict[];
   sides: SideResult[];
 }
 
 export type SyncMode = 'preview' | 'run';
+
+/** One database of a project in a pass: how many of its tables there were, and how they came out. */
+export interface DatabaseGroup {
+  database: string;
+  tables: number;
+  /** Tables every place already agreed on. */
+  inStep: number;
+  /** Fields written, or to write in a preview. */
+  writes: number;
+  /** Of those, the fields on the table itself rather than a column. */
+  tableWrites: number;
+  conflicts: number;
+  failed: number;
+}
+
+/** One SMUS project in a pass: what it owned, how many tables that came to, and per database. */
+export interface ProjectGroup {
+  /** Absent for tables whose owning project the scope did not know. */
+  projectId?: string;
+  name: string;
+  /** A producer picked under Settings: every table asset it owns is in scope, not just its listings. */
+  picked: boolean;
+  /** Table assets found for it: its own when picked, else its published listings. */
+  assets: number;
+  tables: number;
+  /** Views over one of its tables whose assets take that table's text. */
+  views: number;
+  /** Why its assets could not be listed, when they could not. */
+  problem?: string;
+  databases: DatabaseGroup[];
+}
 
 /** One pass over every table in scope: what was found and what was, or would be, written. */
 export interface SyncReport {
@@ -134,6 +166,8 @@ export interface SyncReport {
   };
   /** What could not be read to find the tables in scope, in words; absent when nothing. */
   problems?: string[];
+  /** Every project in scope, picked producers first, with its databases. Absent on older reports. */
+  groups?: ProjectGroup[];
   /** Only the tables with something to say: an adoption, a conflict, a write or a failure. */
   tables: TableResult[];
 }

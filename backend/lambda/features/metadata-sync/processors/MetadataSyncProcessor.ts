@@ -13,6 +13,7 @@ import { settingsStore } from '../../../shared/services/settings/SettingsStore';
 import { SmusService } from '../../../shared/services/smus/SmusService';
 import { errorMessage } from '../../../shared/utils/errorMessage';
 import { logger } from '../../../shared/utils/logger';
+import type { ScopeProject } from '../lib/scopeGroups';
 import { MetadataSyncService } from '../services/MetadataSyncService';
 import { MetadataSyncStore } from '../services/MetadataSyncStore';
 import type { SyncMode, SyncReport } from '../types';
@@ -67,23 +68,60 @@ export class MetadataSyncProcessor {
     });
 
     const dataZone = new DataZoneAdapter(smus.region);
+    const projectName = (id: string) => snapshot.projects.find((p) => p.id === id)?.name ?? id;
     // The published listings the export read, then every asset of the projects picked.
     const assets: ProjectAsset[] = snapshot.listings.flatMap((listing) =>
-      listing.table ? [{ assetId: listing.assetId, name: listing.name, table: listing.table }] : []
+      listing.table
+        ? [
+            {
+              assetId: listing.assetId,
+              name: listing.name,
+              ...(listing.owningProjectId ? { projectId: listing.owningProjectId } : {}),
+              table: listing.table,
+            },
+          ]
+        : []
+    );
+    const projects = new Map<string, ScopeProject>();
+    for (const asset of assets) {
+      if (!asset.projectId) continue;
+      const project = projects.get(asset.projectId) ?? {
+        projectId: asset.projectId,
+        name: projectName(asset.projectId),
+        picked: false,
+        assets: 0,
+      };
+      project.assets += 1;
+      projects.set(asset.projectId, project);
+    }
+    await this.jobStateService.logInfo(
+      this.jobId,
+      `Published listings from the SMUS export: ${assets.length} tables across ${projects.size} projects`
     );
     const problems: string[] = [];
     for (const projectId of config.projectIds) {
-      const name = snapshot.projects.find((p) => p.id === projectId)?.name ?? projectId;
+      const name = projectName(projectId);
+      const project: ScopeProject = { projectId, name, picked: true, assets: 0 };
+      projects.set(projectId, project);
       try {
         const owned = await dataZone.listProjectAssets(smus.domainId, projectId);
         assets.push(...owned);
+        project.assets = owned.length;
         await this.jobStateService.logInfo(
           this.jobId,
           `Project ${name}: ${owned.length} table assets`
         );
+        if (owned.length === 0) {
+          // DataZone answers a non-member's search with nothing, not a refusal.
+          await this.jobStateService.logWarn(
+            this.jobId,
+            `Project ${name} has no table assets the portal's role can see`
+          );
+        }
       } catch (error) {
         const reason = `The assets of project ${name} could not be listed: ${errorMessage(error)}`;
         problems.push(reason);
+        project.problem = reason;
         await this.jobStateService.logWarn(this.jobId, reason);
       }
     }
@@ -100,6 +138,7 @@ export class MetadataSyncProcessor {
       assets,
       snapshotAt: snapshot.exportedAt,
       problems,
+      projects: [...projects.values()],
       jobId: this.jobId,
       startedBy,
       progress: async (done, total) => {

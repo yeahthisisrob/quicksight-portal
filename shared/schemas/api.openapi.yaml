@@ -13843,6 +13843,9 @@ components:
           type: string
         table:
           type: string
+        projectId:
+          type: string
+          description: The SMUS project that owns the table's asset, when the scope knew it.
         adoptions:
           type: array
           items:
@@ -13855,6 +13858,56 @@ components:
           type: array
           items:
             $ref: '#/components/schemas/MetadataSyncSideResult'
+
+    MetadataSyncDatabaseGroup:
+      type: object
+      required: [database, tables, inStep, writes, tableWrites, conflicts, failed]
+      properties:
+        database:
+          type: string
+        tables:
+          type: integer
+        inStep:
+          type: integer
+          description: Tables every place already agreed on.
+        writes:
+          type: integer
+          description: Fields written, or to write in a preview.
+        tableWrites:
+          type: integer
+          description: Of those, the fields on the table itself rather than a column.
+        conflicts:
+          type: integer
+        failed:
+          type: integer
+
+    MetadataSyncProjectGroup:
+      type: object
+      required: [name, picked, assets, tables, views, databases]
+      properties:
+        projectId:
+          type: string
+          description: Absent for tables whose owning project the scope did not know.
+        name:
+          type: string
+        picked:
+          type: boolean
+          description: A producer picked under Settings, so every table asset it owns is in scope, not just its published listings.
+        assets:
+          type: integer
+          description: Table assets found for it - its own when picked, else its published listings.
+        tables:
+          type: integer
+        views:
+          type: integer
+          description: Views over one of its tables whose assets take that table's text.
+        problem:
+          type: string
+          description: Why its assets could not be listed, when they could not.
+        databases:
+          type: array
+          items:
+            $ref: '#/components/schemas/MetadataSyncDatabaseGroup'
 
     MetadataSyncReport:
       type: object
@@ -13900,6 +13953,11 @@ components:
           description: What could not be read while finding the tables in scope, in words.
           items:
             type: string
+        groups:
+          type: array
+          description: Every project in scope, picked producers first, with its Glue databases. Absent on reports from before it was kept.
+          items:
+            $ref: '#/components/schemas/MetadataSyncProjectGroup'
         tables:
           type: array
           description: Only the tables with an adoption, a conflict, a write or a failure.

@@ -47,6 +47,8 @@ export interface CatalogListing {
 export interface ProjectAsset {
   assetId: string;
   name: string;
+  /** The project that owns it, when known. */
+  projectId?: string;
   table: { catalog?: string; database: string; name: string };
 }
 
@@ -488,7 +490,12 @@ export class DataZoneAdapter {
           parseListingForms(asset.additionalAttributes?.formsOutput as any).table ??
           (arn?.[2] && arn[3] ? { catalog: arn[1], database: arn[2], name: arn[3] } : undefined);
         if (table) {
-          assets.push({ assetId: asset.identifier, name: asset.name ?? table.name, table });
+          assets.push({
+            assetId: asset.identifier,
+            name: asset.name ?? table.name,
+            projectId: asset.owningProjectId ?? projectId,
+            table,
+          });
         }
       }
       nextToken = page.nextToken;
