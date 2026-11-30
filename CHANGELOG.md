@@ -1,5 +1,22 @@
 # Changelog
 
+## [2.57.0](https://github.com/yeahthisisrob/quicksight-portal/compare/v2.56.0...v2.57.0) (2026-11-30)
+
+
+### Features
+
+* **metadata-sync:** a pass's changes in the job log's grid, so thousands scroll inside the card ([#387](https://github.com/yeahthisisrob/quicksight-portal/issues/387)) ([13a0377](https://github.com/yeahthisisrob/quicksight-portal/commit/13a037773af6088990a4b1a62a74fedee67820de))
+
+
+### Bug Fixes
+
+* **smus-grant:** no error printed for a lookup it expects to miss, and a viewer seat is moved up to the one asked for ([#384](https://github.com/yeahthisisrob/quicksight-portal/issues/384)) ([48de41f](https://github.com/yeahthisisrob/quicksight-portal/commit/48de41fe7b538899b879398d8e1f37fac288ddf9))
+
+
+### Performance
+
+* **metadata-sync:** thousands of tables in one pass: Glue read a database at a time, 16 wide with adaptive retry, and resumed past the time limit ([#385](https://github.com/yeahthisisrob/quicksight-portal/issues/385)) ([47ddc6f](https://github.com/yeahthisisrob/quicksight-portal/commit/47ddc6ffc37af5bd3e27f9bf40e126f5255d6419))
+
 ## [2.56.0](https://github.com/yeahthisisrob/quicksight-portal/compare/v2.55.0...v2.56.0) (2026-11-30)
 
 
