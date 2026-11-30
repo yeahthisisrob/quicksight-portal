@@ -79,6 +79,9 @@ interface MetadataSyncMessage {
   accountId: string;
   userId?: string;
   options?: { mode?: 'preview' | 'run'; startedBy?: string };
+  /** Set on the message the worker queues to go on with a pass it paused. */
+  continuation?: boolean;
+  continuationCount?: number;
 }
 
 interface BulkOperationMessage {
@@ -290,7 +293,7 @@ async function processRecord(record: any, context: Context): Promise<void> {
     } else if (rawMessage.jobType === 'smus-export') {
       await processSmusExportJob(rawMessage as SmusExportMessage, record);
     } else if (rawMessage.jobType === 'metadata-sync') {
-      await processMetadataSyncJob(rawMessage as MetadataSyncMessage, record);
+      await processMetadataSyncJob(rawMessage as MetadataSyncMessage, record, context);
     } else if (rawMessage.jobType === 'bulk-operation') {
       await processBulkOperationJob(rawMessage as BulkOperationMessage, record);
     } else if (rawMessage.jobType === 'csv-export') {
@@ -495,7 +498,11 @@ async function processSmusExportJob(message: SmusExportMessage, record: any): Pr
  * Process a metadata sync job: a preview or a run of the three-way sync of
  * table and column text between Glue and SageMaker Unified Studio.
  */
-async function processMetadataSyncJob(message: MetadataSyncMessage, record: any): Promise<void> {
+async function processMetadataSyncJob(
+  message: MetadataSyncMessage,
+  record: any,
+  context: Context
+): Promise<void> {
   const { jobId } = message;
   const mode = message.options?.mode === 'run' ? 'run' : 'preview';
   logger.info('Processing metadata sync job', { jobId, mode, messageId: record.messageId });
@@ -511,7 +518,24 @@ async function processMetadataSyncJob(message: MetadataSyncMessage, record: any)
         startTime: new Date().toISOString(),
       });
     }
-    await new MetadataSyncProcessor(jobStateService, jobId).run(mode, message.options?.startedBy);
+    if ((message.continuationCount || 0) > WORKER_CONFIG.EXPORT_MAX_CONTINUATIONS) {
+      throw new Error(
+        `Gave up after ${WORKER_CONFIG.EXPORT_MAX_CONTINUATIONS} invocations; the tables done so far stand`
+      );
+    }
+    // A pass over thousands of tables outlasts one invocation: it stops
+    // before the timeout, keeps where it got to, and goes on in the next.
+    const { complete } = await new MetadataSyncProcessor(jobStateService, jobId).run(
+      mode,
+      message.options?.startedBy,
+      {
+        deadlineAt: computeInvocationDeadline(context),
+        continuation: message.continuation === true,
+      }
+    );
+    if (!complete) {
+      await requeueContinuation(jobId, message);
+    }
   } catch (error) {
     const reason = error instanceof Error ? error.message : 'Unknown error';
     logger.error('Metadata sync job failed', { jobId, error: reason });

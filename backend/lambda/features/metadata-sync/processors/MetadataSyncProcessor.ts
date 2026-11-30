@@ -13,7 +13,7 @@ import { settingsStore } from '../../../shared/services/settings/SettingsStore';
 import { SmusService } from '../../../shared/services/smus/SmusService';
 import { logger } from '../../../shared/utils/logger';
 import { MetadataSyncService } from '../services/MetadataSyncService';
-import { MetadataSyncStore } from '../services/MetadataSyncStore';
+import { MetadataSyncStore, type PassCheckpoint } from '../services/MetadataSyncStore';
 import { resolveScope } from '../services/syncScope';
 import type { SyncMode, SyncReport } from '../types';
 
@@ -43,7 +43,16 @@ export class MetadataSyncProcessor {
     private readonly jobId: string
   ) {}
 
-  public async run(mode: SyncMode, startedBy?: string): Promise<void> {
+  /**
+   * One slice of a pass. With a deadline it stops starting tables before
+   * it, saves where it got to and says the pass is not complete, so the
+   * worker queues the next slice; a continuation picks up from that save.
+   */
+  public async run(
+    mode: SyncMode,
+    startedBy?: string,
+    slice: { deadlineAt?: number | null; continuation?: boolean } = {}
+  ): Promise<{ complete: boolean }> {
     // The worker has no request to warm the settings for.
     await settingsStore.load(true);
     const config = getMetadataSyncConfig();
@@ -55,42 +64,62 @@ export class MetadataSyncProcessor {
       );
     }
     const smus = getSmusConfig();
-    const snapshot = await new SmusService(CacheService.getInstance(), smus).getSnapshot();
-
-    await this.jobStateService.updateJobStatus(this.jobId, {
-      status: 'processing',
-      message: mode === 'preview' ? 'Finding the tables to preview' : 'Finding the tables to sync',
-      progress: PROGRESS.started,
-    });
-
-    const dataZone = new DataZoneAdapter(smus.region);
-    const { assets, projects, problems } = await resolveScope({
-      config,
-      snapshot,
-      dataZone,
-      domainId: smus.domainId,
-      note: (level, message) =>
-        level === 'warn'
-          ? this.jobStateService.logWarn(this.jobId, message)
-          : this.jobStateService.logInfo(this.jobId, message),
-    });
-
     const store = new MetadataSyncStore();
+    const dataZone = new DataZoneAdapter(smus.region);
+    const saved = slice.continuation ? await store.getCheckpoint(this.jobId) : null;
+
+    let checkpoint: PassCheckpoint;
+    if (saved) {
+      checkpoint = saved;
+      await this.jobStateService.logInfo(
+        this.jobId,
+        `Continuing: ${saved.passed.length} tables done before`
+      );
+    } else {
+      const snapshot = await new SmusService(CacheService.getInstance(), smus).getSnapshot();
+      await this.jobStateService.updateJobStatus(this.jobId, {
+        status: 'processing',
+        message:
+          mode === 'preview' ? 'Finding the tables to preview' : 'Finding the tables to sync',
+        progress: PROGRESS.started,
+      });
+      const scope = await resolveScope({
+        config,
+        snapshot,
+        dataZone,
+        domainId: smus.domainId,
+        note: (level, message) =>
+          level === 'warn'
+            ? this.jobStateService.logWarn(this.jobId, message)
+            : this.jobStateService.logInfo(this.jobId, message),
+      });
+      checkpoint = {
+        version: 1,
+        jobId: this.jobId,
+        startedAt: new Date().toISOString(),
+        snapshotAt: snapshot?.exportedAt ?? new Date().toISOString(),
+        scope,
+        passed: [],
+      };
+    }
+
     const service = new MetadataSyncService(
       new GlueAdapter(smus.region),
       dataZone,
       store,
       smus.domainId
     );
-    const report = await service.run({
+    const input = {
       mode,
-      assets,
-      snapshotAt: snapshot?.exportedAt ?? new Date().toISOString(),
-      problems,
-      projects,
+      assets: checkpoint.scope.assets,
+      snapshotAt: checkpoint.snapshotAt,
+      problems: checkpoint.scope.problems,
+      projects: checkpoint.scope.projects,
       jobId: this.jobId,
       startedBy,
-      progress: async (done, total) => {
+      deadlineAt: slice.deadlineAt ?? null,
+      resume: checkpoint.passed,
+      progress: async (done: number, total: number) => {
         if (done % PROGRESS_EVERY !== 0 && done !== total) return;
         await this.jobStateService.updateJobStatus(this.jobId, {
           message: `Read ${done} of ${total} tables`,
@@ -98,7 +127,17 @@ export class MetadataSyncProcessor {
             PROGRESS.read + Math.round(((PROGRESS.done - PROGRESS.read - 1) * done) / total),
         });
       },
-    });
+    };
+    const { passed, complete } = await service.pass(input);
+    if (!complete) {
+      await store.putCheckpoint({ ...checkpoint, passed });
+      await this.jobStateService.logInfo(
+        this.jobId,
+        `Paused before the time limit with ${passed.length} tables done; continuing`
+      );
+      return { complete: false };
+    }
+    const report = service.report(input, passed, checkpoint.startedAt);
     await store.putReport(report);
 
     for (const table of report.tables) {
@@ -124,5 +163,7 @@ export class MetadataSyncProcessor {
       message: `${mode === 'preview' ? 'Preview' : 'Synced'}: ${summary}`,
       progress: PROGRESS.done,
     });
+    if (saved) await store.deleteCheckpoint(this.jobId);
+    return { complete: true };
   }
 }

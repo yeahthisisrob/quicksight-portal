@@ -39,8 +39,12 @@ import {
 } from '../types';
 import type { SyncRecords } from './MetadataSyncStore';
 
-/** Tables read at once: enough to finish a few hundred in minutes, few enough not to be throttled. */
-const CONCURRENCY = 4;
+/**
+ * Tables synced at once. The clients retry adaptively, slowing themselves
+ * when DataZone or Glue throttles, so the pass runs as wide as the APIs let
+ * it rather than at a guess that is safe everywhere.
+ */
+const CONCURRENCY = 16;
 /** Reads of a Glue table before giving up on a write a load keeps beating. */
 const GLUE_ATTEMPTS = 3;
 
@@ -53,7 +57,7 @@ interface AssetWriter {
   ): Promise<void>;
 }
 
-type TableReader = Pick<GlueAdapter, 'getTable' | 'updateTable'>;
+type TableReader = Pick<GlueAdapter, 'getTable' | 'getTables' | 'updateTable'>;
 
 interface PassInput {
   mode: SyncMode;
@@ -64,6 +68,10 @@ interface PassInput {
   problems?: string[];
   /** The projects the scope was built from, for the report's groups. */
   projects?: readonly ScopeProject[];
+  /** Start no table after this (epoch ms): the pass stops, to be resumed. */
+  deadlineAt?: number | null;
+  /** Tables an earlier slice of this pass already did; they are not done again. */
+  resume?: readonly PassTable[];
   jobId?: string;
   startedBy?: string;
   progress?: (done: number, total: number) => Promise<void>;
@@ -174,32 +182,70 @@ export class MetadataSyncService {
     private readonly now: () => Date = () => new Date()
   ) {}
 
+  /** One whole pass: every table in scope, then the report. */
   public async run(input: PassInput): Promise<SyncReport> {
     const startedAt = this.now().toISOString();
+    const { passed } = await this.pass(input);
+    return this.report(input, passed, startedAt);
+  }
+
+  /**
+   * Sync the tables in scope that `resume` has not, until the deadline. Each
+   * database is read from Glue whole, a page of 100 tables to a call. Says
+   * whether every table is done; when not, run it again with these results
+   * as `resume` to go on where it stopped.
+   */
+  public async pass(input: PassInput): Promise<{ passed: PassTable[]; complete: boolean }> {
     const found = tablesInScope(input.assets);
-    const glue = new Map<TableScope, GlueRead>();
-    await this.pooled(found, async (scope) => {
-      try {
-        glue.set(scope, {
-          table: await this.glue.getTable(scope.database, scope.table, scope.catalog),
+    const glue = await this.readGlue(found);
+    const scopes = foldViews(found, glue);
+    const passed: PassTable[] = [...(input.resume ?? [])];
+    const finished = new Set(passed.map((p) => tableKey(p.result.database, p.result.table)));
+    const todo = scopes.filter((scope) => !finished.has(tableKey(scope.database, scope.table)));
+    let done = passed.length;
+    const open = () => input.deadlineAt == null || this.now().getTime() < input.deadlineAt;
+    await this.pooled(
+      todo,
+      async (scope) => {
+        const result = await this.syncTable(scope, input.mode, glue.get(scope) ?? { table: null });
+        passed.push({
+          result: { ...result, ...(scope.projectId ? { projectId: scope.projectId } : {}) },
+          views: scope.assets.filter((asset) => asset.columns).length,
         });
+        done += 1;
+        await input.progress?.(done, scopes.length);
+      },
+      open
+    );
+    return { passed, complete: done >= scopes.length };
+  }
+
+  /** Every database the tables are in, read whole; a table Glue does not list is missing. */
+  private async readGlue(found: TableScope[]): Promise<Map<TableScope, GlueRead>> {
+    const byDatabase = new Map<string, TableScope[]>();
+    for (const scope of found) {
+      const key = `${scope.catalog ?? ''}|${scope.database}`;
+      byDatabase.set(key, [...(byDatabase.get(key) ?? []), scope]);
+    }
+    const glue = new Map<TableScope, GlueRead>();
+    await this.pooled([...byDatabase.values()], async (scopes) => {
+      const [first] = scopes;
+      if (!first) return;
+      try {
+        const tables = await this.glue.getTables(first.database, first.catalog);
+        const byName = new Map(tables.map((t) => [(t.Name ?? '').toLowerCase(), t]));
+        for (const scope of scopes) {
+          glue.set(scope, { table: byName.get(scope.table.toLowerCase()) ?? null });
+        }
       } catch (error) {
-        glue.set(scope, { error: errorMessage(error) });
+        for (const scope of scopes) glue.set(scope, { error: errorMessage(error) });
       }
     });
-    const scopes = foldViews(found, glue);
-    const passed: PassTable[] = [];
-    let done = 0;
-    await this.pooled(scopes, async (scope) => {
-      const result = await this.syncTable(scope, input.mode, glue.get(scope) ?? { table: null });
-      passed.push({
-        result: { ...result, ...(scope.projectId ? { projectId: scope.projectId } : {}) },
-        views: scope.assets.filter((asset) => asset.columns).length,
-      });
-      done += 1;
-      await input.progress?.(done, scopes.length);
-    });
+    return glue;
+  }
 
+  /** The report of a pass, from every table's result. */
+  public report(input: PassInput, passed: readonly PassTable[], startedAt: string): SyncReport {
     const results = passed.map((p) => p.result);
     const tables = results
       .filter(
@@ -221,7 +267,7 @@ export class MetadataSyncService {
       ...(input.problems?.length ? { problems: input.problems } : {}),
       groups: groupScope(input.projects ?? [], passed),
       totals: {
-        tables: scopes.length,
+        tables: passed.length,
         adoptions: tables.reduce((n, t) => n + t.adoptions.length, 0),
         conflicts: tables.reduce((n, t) => n + t.conflicts.length, 0),
         writes: sides
@@ -233,11 +279,19 @@ export class MetadataSyncService {
     };
   }
 
-  /** Run `work` over every item, a few at a time. */
-  private async pooled<T>(items: readonly T[], work: (item: T) => Promise<void>): Promise<void> {
+  /** Run `work` over every item, a few at a time, taking none once `open` says no. */
+  private async pooled<T>(
+    items: readonly T[],
+    work: (item: T) => Promise<void>,
+    open: () => boolean = () => true
+  ): Promise<void> {
     const queue = [...items];
     const worker = async () => {
-      for (let item = queue.shift(); item !== undefined; item = queue.shift()) {
+      for (
+        let item = open() ? queue.shift() : undefined;
+        item !== undefined;
+        item = open() ? queue.shift() : undefined
+      ) {
         await work(item);
       }
     };
