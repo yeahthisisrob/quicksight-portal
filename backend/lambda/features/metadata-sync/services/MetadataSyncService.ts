@@ -108,6 +108,8 @@ export interface TableSync {
   record: TableRecord;
   /** What each place read showed. */
   shown: Record<SideId, Shown>;
+  /** For a view's asset, the only columns it has. */
+  limits: Record<SideId, string[]>;
 }
 
 const placesOf = (scope: TableScope): TablePlaces => ({
@@ -147,10 +149,19 @@ function rowOf(
     Boolean(record.text[key]?.description?.value) ||
     disputed.has(key) ||
     Object.values(shown).some((side) => Boolean(side[key]?.description?.trim()));
+  const says = (side: Shown | undefined, key: string) => Boolean(side?.[key]?.description?.trim());
+  const assets = Object.entries(shown).filter(([side]) => side !== GLUE_SIDE);
+  const differ = new Set([
+    ...result.conflicts.map((c) => `${c.key}:${c.field}`),
+    ...result.sides.flatMap((s) => s.writes.map((w) => `${w.key}:${w.field}`)),
+  ]);
   return {
     database: scope.database,
     table: scope.table,
     ...(scope.projectId ? { projectId: scope.projectId } : {}),
+    inGlue: columns.filter((key) => says(glue, key)).length,
+    inSmus: columns.filter((key) => assets.some(([, side]) => says(side, key))).length,
+    differ: differ.size,
     columns: columns.length,
     described: columns.filter(has).length,
     tableDescribed: has(TABLE_KEY),
@@ -499,7 +510,13 @@ export class MetadataSyncService {
       conflicts: merged.conflicts,
       sides,
     };
-    return { result, row: rowOf(scope, result, record, shown), record, shown };
+    return {
+      result,
+      row: rowOf(scope, result, record, shown),
+      record,
+      shown,
+      limits: Object.fromEntries([...limits].map(([side, columns]) => [side, [...columns]])),
+    };
   }
 
   /** Read, write at the version read, and read again when a load committed in between. */

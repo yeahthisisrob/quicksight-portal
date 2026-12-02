@@ -7123,7 +7123,18 @@ export interface components {
             places: number;
             /** @description The table is not in Glue. */
             noGlue?: boolean;
+            /** @description Columns Glue has a comment for. Absent on rows kept before it was counted. */
+            inGlue?: number;
+            /** @description Columns at least one asset has a description for. */
+            inSmus?: number;
+            /** @description Fields the places do not agree on - one says something another does not, or says it differently. */
+            differ?: number;
         };
+        /**
+         * @description How one place's text for a field stands against what the portal keeps - the same (Glue's cut of a long text counts), different, nothing there, or `none` when the place has nowhere for it (a business name in Glue, a column a view does not have).
+         * @enum {string}
+         */
+        MetadataSyncPlaceState: "same" | "differs" | "empty" | "none";
         MetadataSyncCatalogue: {
             /**
              * Format: date-time
@@ -7153,6 +7164,15 @@ export interface components {
         /** @description One column, or the table itself (`#table`) - what is kept and what each place shows. */
         MetadataSyncTableField: {
             key: string;
+            /** @description Per place read, how its text stands against what is kept. */
+            state: {
+                description: {
+                    [key: string]: components["schemas"]["MetadataSyncPlaceState"];
+                };
+                businessName: {
+                    [key: string]: components["schemas"]["MetadataSyncPlaceState"];
+                };
+            };
             description?: components["schemas"]["MetadataSyncKeptText"];
             businessName?: components["schemas"]["MetadataSyncKeptText"];
             shown: {
@@ -7182,6 +7202,8 @@ export interface components {
             row: components["schemas"]["MetadataSyncCatalogueRow"];
             result: components["schemas"]["MetadataSyncTableResult"];
             places: {
+                /** @description False when the place is missing or could not be read. */
+                read: boolean;
                 side: string;
                 kind: components["schemas"]["MetadataSyncSideKind"];
                 label: string;

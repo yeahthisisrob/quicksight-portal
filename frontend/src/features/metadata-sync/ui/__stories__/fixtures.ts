@@ -441,6 +441,9 @@ const tableRow = (
   database,
   table,
   projectId: 'proj-pipeline',
+  inGlue: Math.min(over.described ?? 12, 8),
+  inSmus: over.described ?? 12,
+  differ: (over.conflicts ?? 0) + (over.pending ?? 0),
   columns: 12,
   described: 12,
   tableDescribed: true,
@@ -536,8 +539,8 @@ const TABLE_DETAIL: MetadataSyncTableDetail = {
     ],
   },
   places: [
-    { side: 'glue', kind: 'glue', label: 'stg_sales.orders' },
-    { side: ASSET, kind: 'smus', label: 'Orders' },
+    { side: 'glue', kind: 'glue', label: 'stg_sales.orders', read: true },
+    { side: ASSET, kind: 'smus', label: 'Orders', read: true },
   ],
   fields: [
     {
@@ -548,11 +551,37 @@ const TABLE_DETAIL: MetadataSyncTableDetail = {
         description: { [ASSET]: 'Every order, cleaned.' },
         businessName: { [ASSET]: 'Orders' },
       },
+      state: {
+        description: { glue: 'empty', [ASSET]: 'same' },
+        businessName: { glue: 'none', [ASSET]: 'same' },
+      },
+    },
+    {
+      key: 'customer_id',
+      description: { value: 'The customer who placed the order.', from: 'glue', at: ago(400) },
+      shown: {
+        description: {
+          glue: 'The customer who placed the order.',
+          [ASSET]: 'The customer who placed the order.',
+        },
+        businessName: {},
+      },
+      state: {
+        description: { glue: 'same', [ASSET]: 'same' },
+        businessName: { glue: 'none', [ASSET]: 'empty' },
+      },
     },
     {
       key: 'order_id',
       description: { value: 'The order, one row each.', from: 'smus', at: ago(30) },
-      shown: { description: { [ASSET]: 'The order, one row each.' }, businessName: {} },
+      shown: {
+        description: { glue: 'Order identifier.', [ASSET]: 'The order, one row each.' },
+        businessName: {},
+      },
+      state: {
+        description: { glue: 'differs', [ASSET]: 'same' },
+        businessName: { glue: 'none', [ASSET]: 'empty' },
+      },
     },
     {
       key: 'placed_at',
@@ -564,6 +593,10 @@ const TABLE_DETAIL: MetadataSyncTableDetail = {
         },
         businessName: {},
       },
+      state: {
+        description: { glue: 'differs', [ASSET]: 'differs' },
+        businessName: { glue: 'none', [ASSET]: 'empty' },
+      },
     },
     {
       key: 'status',
@@ -574,8 +607,19 @@ const TABLE_DETAIL: MetadataSyncTableDetail = {
         by: 'dana@example.com',
       },
       shown: { description: { [ASSET]: 'Where the order is in fulfilment.' }, businessName: {} },
+      state: {
+        description: { glue: 'empty', [ASSET]: 'same' },
+        businessName: { glue: 'none', [ASSET]: 'empty' },
+      },
     },
-    { key: 'warehouse_code', shown: { description: {}, businessName: {} } },
+    {
+      key: 'warehouse_code',
+      shown: { description: {}, businessName: {} },
+      state: {
+        description: { glue: 'empty', [ASSET]: 'empty' },
+        businessName: { glue: 'none', [ASSET]: 'empty' },
+      },
+    },
   ],
   history: [
     {

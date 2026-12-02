@@ -18,18 +18,18 @@ import { settingsStore } from '../../../shared/services/settings/SettingsStore';
 import { SmusService } from '../../../shared/services/smus/SmusService';
 import { createResponse, errorResponse, successResponse } from '../../../shared/utils/cors';
 import { logger } from '../../../shared/utils/logger';
-import { emptyRecord, resolveConflict } from '../lib/merge';
+import { emptyRecord, resolveConflict, shownAs } from '../lib/merge';
 import { checkAccess } from '../services/accessCheck';
-import { MetadataSyncService } from '../services/MetadataSyncService';
+import { MetadataSyncService, type TableSync } from '../services/MetadataSyncService';
 import { MetadataSyncStore } from '../services/MetadataSyncStore';
 import { resolveScope } from '../services/syncScope';
 import {
   kindOf,
+  type PlaceState,
   SYNC_FIELDS,
   type SyncField,
   type SyncMode,
   TABLE_KEY,
-  type TableRecord,
 } from '../types';
 
 const NOT_ENABLED = 'Metadata sync is turned off: turn it on in Settings first';
@@ -319,10 +319,25 @@ function tableOf(source: Record<string, unknown> | null | undefined) {
   return { database, table };
 }
 
-/** Each field of the table that says anything anywhere: what is kept, and what each place shows. */
-function fieldsOf(record: TableRecord, shown: Record<string, Record<string, any>>) {
+/**
+ * Each field of the table that says anything anywhere: what is kept, what
+ * each place shows, and how each place stands against the kept text, told
+ * the way the sync tells it (Glue's cut of a long text is the same text).
+ */
+function fieldsOf(synced: TableSync) {
+  const { record, shown, limits } = synced;
   const keys = new Set<string>(Object.keys(record.text));
   for (const side of Object.values(shown)) for (const key of Object.keys(side)) keys.add(key);
+  const stateOf = (side: string, key: string, field: SyncField): PlaceState => {
+    const limit = limits[side];
+    if (limit && key !== TABLE_KEY && !limit.includes(key)) return 'none';
+    const text = shown[side]?.[key]?.[field]?.trim();
+    const kept = record.text[key]?.[field]?.value;
+    if (kept === undefined) return text ? 'differs' : 'empty';
+    const wanted = shownAs(side, key, field, kept);
+    if (wanted === undefined) return 'none';
+    return text === wanted ? 'same' : text ? 'differs' : 'empty';
+  };
   return [...keys]
     .sort((a, b) => (a === TABLE_KEY ? -1 : b === TABLE_KEY ? 1 : a.localeCompare(b)))
     .map((key) => {
@@ -333,11 +348,14 @@ function fieldsOf(record: TableRecord, shown: Record<string, Record<string, any>
             s[key]?.[field] ? [[side, s[key][field] as string]] : []
           )
         );
+      const states = (field: SyncField) =>
+        Object.fromEntries(Object.keys(shown).map((side) => [side, stateOf(side, key, field)]));
       return {
         key,
         ...(kept.description ? { description: kept.description } : {}),
         ...(kept.businessName ? { businessName: kept.businessName } : {}),
         shown: { description: shows('description'), businessName: shows('businessName') },
+        state: { description: states('description'), businessName: states('businessName') },
       };
     });
 }
@@ -380,8 +398,9 @@ async function oneTable(event: APIGatewayProxyEvent, mode: SyncMode, from: Recor
         side: s.side,
         kind: kindOf(s.side),
         label: s.label,
+        read: s.side in synced.shown,
       })),
-      fields: fieldsOf(synced.record, synced.shown),
+      fields: fieldsOf(synced),
       history: synced.record.history,
       writes: WRITES_DEPLOYED(),
     },

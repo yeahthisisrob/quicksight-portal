@@ -1,7 +1,7 @@
 /**
  * TableDetail - one synced table, read now, in a side panel: what waits for
- * a person, then every field with the text the portal keeps, where it came
- * from and which places do not show it yet, then the table's history. The
+ * a person, then every field place by place with what does not match
+ * marked, then the table's history. The
  * text is written where it lives, in Glue or SageMaker Unified Studio; here
  * a steward settles what the sync could not and syncs the table at once.
  */
@@ -22,22 +22,17 @@ import {
 import { formatDistanceToNow } from 'date-fns';
 
 import { getApiErrorMessage } from '@/shared/api';
-import type {
-  MetadataSyncTableDetail,
-  MetadataSyncTableField,
-} from '@/shared/api/modules/metadataSync';
 import { StatusIndicator } from '@/shared/design-system';
 
 import { fieldLabel, placeName } from '../lib/changes';
-import { TABLE_KEY } from '../lib/scope';
 import { useTableDetail } from '../model/useDescriptions';
+import { CompareTable } from './CompareTable';
 import { ConflictRow } from './ConflictRow';
 
-const DRAWER_WIDTH = { xs: '100vw', sm: 560, xl: 680 };
+const DRAWER_WIDTH = { xs: '100vw', md: 'min(1100px, 92vw)' };
 const HISTORY_SHOWN = 20;
 
 const ago = (at: string) => formatDistanceToNow(new Date(at), { addSuffix: true });
-const sourceName = (from: string) => (from === 'resolved' ? 'a person' : placeName(from));
 
 function Section({ title, children }: { title: string; children: React.ReactNode }) {
   return (
@@ -46,60 +41,6 @@ function Section({ title, children }: { title: string; children: React.ReactNode
         {title}
       </Typography>
       {children}
-    </Box>
-  );
-}
-
-function Field({
-  field,
-  detail,
-}: {
-  field: MetadataSyncTableField;
-  detail: MetadataSyncTableDetail;
-}) {
-  const disputed = detail.result.conflicts.some(
-    (c) => c.key === field.key && c.field === 'description'
-  );
-  const labels = new Map(detail.places.map((p) => [p.side, p.kind === 'glue' ? 'Glue' : p.label]));
-  const waiting = detail.result.sides
-    .filter(
-      (s) =>
-        (s.outcome === 'would-write' || s.outcome === 'failed') &&
-        s.writes.some((w) => w.key === field.key)
-    )
-    .map((s) => labels.get(s.side) ?? s.label);
-  const kept = field.description;
-  return (
-    <Box sx={{ py: 1, borderTop: 1, borderColor: 'divider' }}>
-      <Stack direction="row" spacing={1} sx={{ alignItems: 'baseline', flexWrap: 'wrap' }}>
-        <Typography variant="body2" sx={{ fontWeight: 600, overflowWrap: 'anywhere' }}>
-          {field.key === TABLE_KEY ? 'The table' : field.key}
-        </Typography>
-        {field.businessName && (
-          <Typography variant="body2" color="text.secondary">
-            {field.businessName.value}
-          </Typography>
-        )}
-      </Stack>
-      {kept ? (
-        <Typography variant="body2" sx={{ mt: 0.25, whiteSpace: 'pre-wrap' }}>
-          {kept.value}
-        </Typography>
-      ) : (
-        <Typography variant="body2" color="text.secondary" sx={{ mt: 0.25 }}>
-          {disputed ? 'Waiting for a pick, above' : 'Not described anywhere'}
-        </Typography>
-      )}
-      {(kept || waiting.length > 0) && (
-        <Typography variant="caption" color="text.secondary" sx={{ display: 'block', mt: 0.25 }}>
-          {kept
-            ? `From ${sourceName(kept.from)}${kept.by ? `, ${kept.by}` : ''} · ${ago(kept.at)}`
-            : ''}
-          {kept && waiting.length > 0 ? ' · ' : ''}
-          {waiting.length > 0 ? `Not yet in ${waiting.join(', ')}` : ''}
-          {kept && disputed ? ' · in dispute, above' : ''}
-        </Typography>
-      )}
     </Box>
   );
 }
@@ -146,6 +87,9 @@ function Body({ database, table }: { database: string; table: string }) {
         </StatusIndicator>
         <Typography variant="body2" color="text.secondary">
           {row.described} of {row.columns} columns described
+          {row.inGlue !== undefined && row.inSmus !== undefined
+            ? `: ${row.inGlue} in Glue, ${row.inSmus} in SMUS`
+            : ''}
         </Typography>
         <Box sx={{ flex: 1 }} />
         <Tooltip
@@ -209,14 +153,14 @@ function Body({ database, table }: { database: string; table: string }) {
           </Stack>
         </Section>
       )}
-      <Section title="What it says">
+      <Section title="Place by place">
         {data.fields.length === 0 ? (
           <Typography variant="body2" color="text.secondary">
             Nothing is described yet. Write a description on the table in Glue or on its asset in
             SageMaker Unified Studio, and the next pass copies it to the other.
           </Typography>
         ) : (
-          data.fields.map((field) => <Field key={field.key} field={field} detail={data} />)
+          <CompareTable detail={data} />
         )}
       </Section>
       {data.history.length > 0 && (
