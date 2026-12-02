@@ -1,5 +1,14 @@
 # Changelog
 
+## [2.58.0](https://github.com/yeahthisisrob/quicksight-portal/compare/v2.57.0...v2.58.0) (2026-12-02)
+
+
+### Features
+
+* **design-system:** pick-several filters with counts on the shared grid, and Descriptions filtered by project and database ([#391](https://github.com/yeahthisisrob/quicksight-portal/issues/391)) ([30ede14](https://github.com/yeahthisisrob/quicksight-portal/commit/30ede14e088a2e4ca12939bfb39ea2ad2eb31360))
+* **metadata-sync:** a steward's list of every synced table, a rule for who wins, and one table synced now ([#388](https://github.com/yeahthisisrob/quicksight-portal/issues/388)) ([eeb6d99](https://github.com/yeahthisisrob/quicksight-portal/commit/eeb6d9959c454977091f4466104f3f8756912a96))
+* **metadata-sync:** a table's text place by place, with what does not match marked ([#389](https://github.com/yeahthisisrob/quicksight-portal/issues/389)) ([876d6b5](https://github.com/yeahthisisrob/quicksight-portal/commit/876d6b5cd544c81a17df86fd09f3b3cf631a5ffc))
+
 ## [2.57.0](https://github.com/yeahthisisrob/quicksight-portal/compare/v2.56.0...v2.57.0) (2026-11-30)
 
 
