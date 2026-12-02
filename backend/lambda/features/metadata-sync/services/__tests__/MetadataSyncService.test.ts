@@ -390,6 +390,9 @@ describe('MetadataSyncService: how a table stands, and one table by itself', () 
     expect(passed[0]?.row).toEqual({
       database: 'sales',
       table: 'orders',
+      inGlue: 1,
+      inSmus: 0,
+      differ: 1,
       columns: 2,
       described: 1,
       tableDescribed: false,
@@ -412,7 +415,14 @@ describe('MetadataSyncService: how a table stands, and one table by itself', () 
 
     const synced = await h.service.syncOne(places, 'preview');
 
-    expect(synced.row).toMatchObject({ described: 1, conflicts: 1, pending: 0 });
+    expect(synced.row).toMatchObject({
+      described: 1,
+      conflicts: 1,
+      pending: 0,
+      inGlue: 1,
+      inSmus: 1,
+      differ: 1,
+    });
     expect(synced.shown[GLUE_SIDE]?.order_id).toEqual({ description: 'Glue says.' });
     expect(h.glue.updateTable).not.toHaveBeenCalled();
   });

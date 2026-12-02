@@ -145,7 +145,16 @@ export interface CatalogueRow {
   places: number;
   /** The table is not in Glue. */
   noGlue?: true;
+  /** Columns Glue has a comment for. Absent on rows kept before it was counted. */
+  inGlue?: number;
+  /** Columns at least one asset has a description for. */
+  inSmus?: number;
+  /** Fields the places do not agree on: one says something another does not, or says it differently. */
+  differ?: number;
 }
+
+/** How one place's text for a field stands against what the portal keeps. */
+export type PlaceState = 'same' | 'differs' | 'empty' | 'none';
 
 /** Every table of the last pass, and when it was read. */
 export interface Catalogue {

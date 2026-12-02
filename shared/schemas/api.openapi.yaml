@@ -13980,6 +13980,24 @@ components:
         noGlue:
           type: boolean
           description: The table is not in Glue.
+        inGlue:
+          type: integer
+          description: Columns Glue has a comment for. Absent on rows kept before it was counted.
+        inSmus:
+          type: integer
+          description: Columns at least one asset has a description for.
+        differ:
+          type: integer
+          description: Fields the places do not agree on - one says something another does not, or says it differently.
+
+    MetadataSyncPlaceState:
+      type: string
+      enum: [same, differs, empty, none]
+      description: >
+        How one place's text for a field stands against what the portal
+        keeps - the same (Glue's cut of a long text counts), different,
+        nothing there, or `none` when the place has nowhere for it (a
+        business name in Glue, a column a view does not have).
 
     MetadataSyncCatalogue:
       type: object
@@ -14028,10 +14046,23 @@ components:
     MetadataSyncTableField:
       type: object
       description: One column, or the table itself (`#table`) - what is kept and what each place shows.
-      required: [key, shown]
+      required: [key, shown, state]
       properties:
         key:
           type: string
+        state:
+          type: object
+          description: Per place read, how its text stands against what is kept.
+          required: [description, businessName]
+          properties:
+            description:
+              type: object
+              additionalProperties:
+                $ref: '#/components/schemas/MetadataSyncPlaceState'
+            businessName:
+              type: object
+              additionalProperties:
+                $ref: '#/components/schemas/MetadataSyncPlaceState'
         description:
           $ref: '#/components/schemas/MetadataSyncKeptText'
         businessName:
@@ -14086,8 +14117,11 @@ components:
           type: array
           items:
             type: object
-            required: [side, kind, label]
+            required: [side, kind, label, read]
             properties:
+              read:
+                type: boolean
+                description: False when the place is missing or could not be read.
               side:
                 type: string
               kind:
