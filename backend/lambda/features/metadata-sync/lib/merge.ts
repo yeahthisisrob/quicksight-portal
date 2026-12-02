@@ -12,6 +12,9 @@
  * - Edits that disagree are a **conflict**. So is text in a place the sync
  *   has never written, when the portal already keeps something else. A
  *   conflict writes nothing, anywhere, until a person picks.
+ * - A **survivorship rule** names the kind of place that wins a conflict.
+ *   It decides only when the edits of that kind say one thing; then that is
+ *   adopted and the rest are written over. Otherwise the conflict stands.
  * - An empty field is never an edit: text is not lost because a copy lost it.
  *   That is what puts the words back on a table that was dropped and created
  *   again.
@@ -24,6 +27,7 @@ import {
   type RecordChange,
   type Shown,
   type SideId,
+  type SideKind,
   SYNC_FIELDS,
   type SyncField,
   TABLE_KEY,
@@ -94,7 +98,9 @@ function keysOf(record: TableRecord, shown: Record<SideId, Shown>): string[] {
 export function mergeTable(
   current: TableRecord,
   shown: Record<SideId, Shown>,
-  now: string
+  now: string,
+  /** The kind of place that wins a conflict; absent, a person picks. */
+  winner?: SideKind
 ): MergeResult {
   const record: TableRecord = structuredClone(current);
   const adoptions: Adoption[] = [];
@@ -126,7 +132,10 @@ export function mergeTable(
       const distinct = new Set(edits.map((e) => e.value));
       // Text in a place the sync never wrote, against text already kept, is not known to be newer.
       const unproven = kept !== undefined && edits.some((e) => !e.known);
-      if (distinct.size > 1 || (distinct.size === 1 && unproven)) {
+      const disputed = distinct.size > 1 || (distinct.size === 1 && unproven);
+      const winning = disputed && winner ? edits.filter((e) => kindOf(e.side) === winner) : [];
+      const ruled = new Set(winning.map((e) => e.value)).size === 1 ? winning[0] : undefined;
+      if (disputed && !ruled) {
         conflicts.push({
           key,
           field,
@@ -137,15 +146,17 @@ export function mergeTable(
       }
 
       let value = kept;
-      if (distinct.size === 1) {
-        const edit = edits[0] as (typeof edits)[number];
+      if (distinct.size >= 1) {
+        const edit = ruled ?? (edits[0] as (typeof edits)[number]);
         value = edit.value;
+        const lost = edits.filter((e) => e.value !== edit.value).map((e) => [e.side, e.value]);
         adoptions.push({
           key,
           field,
           value,
           from: edit.side,
           ...(kept !== undefined ? { replaced: kept } : {}),
+          ...(ruled && lost.length > 0 ? { lost: Object.fromEntries(lost) } : {}),
         });
         record.text[key] = {
           ...record.text[key],
@@ -158,6 +169,7 @@ export function mergeTable(
           from: kindOf(edit.side),
           value,
           ...(kept !== undefined ? { replaced: kept } : {}),
+          ...(ruled ? { rule: true as const } : {}),
         });
       }
       if (value === undefined) {

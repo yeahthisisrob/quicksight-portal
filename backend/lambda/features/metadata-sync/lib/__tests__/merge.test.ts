@@ -262,3 +262,76 @@ describe('applyWrites', () => {
     ).toEqual({ a: { description: 'y', businessName: 'A' }, b: { description: 'z' } });
   });
 });
+
+describe('mergeTable with a survivorship rule', () => {
+  const edited = both(
+    { order_id: { description: 'Glue says.' } },
+    { order_id: { description: 'SMUS says.' } }
+  );
+
+  it('leaves a field two places edited to a person when there is no rule', () => {
+    const out = mergeTable(synced('Old.'), edited, NOW);
+    expect(out.conflicts).toHaveLength(1);
+    expect(out.adoptions).toEqual([]);
+  });
+
+  it('adopts the winning kind, writes it over the other and says what lost', () => {
+    const out = mergeTable(synced('Old.'), edited, NOW, 'smus');
+    expect(out.conflicts).toEqual([]);
+    expect(out.adoptions).toEqual([
+      {
+        key: 'order_id',
+        field: 'description',
+        value: 'SMUS says.',
+        from: SMUS,
+        replaced: 'Old.',
+        lost: { [GLUE_SIDE]: 'Glue says.' },
+      },
+    ]);
+    expect(out.writes[GLUE_SIDE]).toEqual([
+      { key: 'order_id', field: 'description', value: 'SMUS says.', was: 'Glue says.' },
+    ]);
+    expect(out.record.history[0]).toMatchObject({ from: 'smus', rule: true });
+  });
+
+  it('still asks a person when the winning kind itself says two things', () => {
+    const other = smusSide('asset-2');
+    const out = mergeTable(
+      fresh(),
+      {
+        [GLUE_SIDE]: { order_id: {} },
+        [SMUS]: { order_id: { description: 'One.' } },
+        [other]: { order_id: { description: 'Two.' } },
+      },
+      NOW,
+      'smus'
+    );
+    expect(out.conflicts).toHaveLength(1);
+    expect(out.adoptions).toEqual([]);
+  });
+
+  it('still asks a person when the winning kind was not edited', () => {
+    const out = mergeTable(
+      synced('Old.'),
+      {
+        [GLUE_SIDE]: { order_id: { description: 'Old.' } },
+        [SMUS]: { order_id: { description: 'One.' } },
+        [smusSide('asset-2')]: { order_id: { description: 'Two.' } },
+      },
+      NOW,
+      'glue'
+    );
+    expect(out.conflicts).toHaveLength(1);
+  });
+
+  it('marks nothing as ruled when one place alone was edited', () => {
+    const out = mergeTable(
+      synced('Old.'),
+      both({ order_id: { description: 'Old.' } }, { order_id: { description: 'New.' } }),
+      NOW,
+      'smus'
+    );
+    expect(out.adoptions[0]).not.toHaveProperty('lost');
+    expect(out.record.history[0]).not.toHaveProperty('rule');
+  });
+});

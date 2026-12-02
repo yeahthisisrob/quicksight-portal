@@ -5,6 +5,9 @@ vi.mock('../handlers/MetadataSyncHandler', () => ({
   getMetadataSyncAccess: vi.fn(),
   startMetadataSync: vi.fn(),
   resolveMetadataConflict: vi.fn(),
+  getMetadataSyncTables: vi.fn(),
+  getMetadataSyncTable: vi.fn(),
+  syncMetadataTable: vi.fn(),
 }));
 
 import { metadataSyncRoutes } from '../index';
@@ -14,6 +17,9 @@ describe('metadataSyncRoutes', () => {
     expect(metadataSyncRoutes.map((r) => `${r.method} ${String(r.path)}`)).toEqual([
       'GET /metadata-sync/status',
       'GET /metadata-sync/access',
+      'GET /metadata-sync/tables',
+      'GET /metadata-sync/table',
+      'POST /metadata-sync/table/sync',
       'POST /metadata-sync/sync',
       'POST /metadata-sync/resolve',
     ]);

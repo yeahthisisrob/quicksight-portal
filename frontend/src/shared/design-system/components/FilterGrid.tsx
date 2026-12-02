@@ -56,12 +56,13 @@ export interface FilterGridProps<
   onTextChange?: (text: string) => void;
   /** What a clicked row opens under the grid; rows have no detail when absent or null. */
   renderDetail?: (row: R) => ReactNode;
+  /** A clicked row opens somewhere of the caller's (a drawer) instead of under the grid. */
+  onRowOpen?: (row: R) => void;
   /** Beside the filters: a follow toggle, an export. */
   toolbarEnd?: ReactNode;
   loading?: boolean;
   height?: number;
   apiRef?: ReturnType<typeof useGridApiRef>;
-  /** Called with the rows shown after filtering, so a caller can follow the newest. */
   testId?: string;
 }
 
@@ -78,6 +79,7 @@ export function FilterGrid<R extends GridValidRowModel & { id: GridRowId }, K ex
   text: controlledText,
   onTextChange,
   renderDetail,
+  onRowOpen,
   toolbarEnd,
   loading = false,
   height = DEFAULT_HEIGHT,
@@ -164,7 +166,9 @@ export function FilterGrid<R extends GridValidRowModel & { id: GridRowId }, K ex
           density="compact"
           disableColumnMenu
           hideFooter
-          onRowClick={({ row }) => setSelected(row.id === selected ? null : row.id)}
+          onRowClick={({ row }) =>
+            onRowOpen ? onRowOpen(row) : setSelected(row.id === selected ? null : row.id)
+          }
           getRowClassName={({ row }) => (row.id === selected ? 'Mui-selected' : '')}
           aria-label={ariaLabel}
         />
@@ -173,7 +177,7 @@ export function FilterGrid<R extends GridValidRowModel & { id: GridRowId }, K ex
         {shown.length === rows.length
           ? plural(rows.length)
           : `${shown.length.toLocaleString()} of ${plural(rows.length)}`}
-        {renderDetail && !detail ? ` · click a ${noun} for its details` : ''}
+        {(renderDetail && !detail) || onRowOpen ? ` · click a ${noun} for its details` : ''}
       </Typography>
       {detail}
     </Stack>

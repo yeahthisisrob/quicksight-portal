@@ -7,7 +7,7 @@
  * A picked project with no table assets is kept, with none: it is the one
  * that most needs saying (the role is usually not a member of it).
  */
-import type { DatabaseGroup, ProjectGroup, TableResult } from '../types';
+import type { CatalogueRow, DatabaseGroup, ProjectGroup, TablePlaces, TableResult } from '../types';
 import { TABLE_KEY } from '../types';
 
 /** A project the scope was built from. */
@@ -23,6 +23,10 @@ export interface ScopeProject {
 export interface PassTable {
   result: TableResult;
   views: number;
+  /** How the table stands, for the list of every table. Absent on a pass begun before it was kept. */
+  row?: CatalogueRow;
+  /** The places its text lives, so one table can be synced again without finding them. */
+  places?: TablePlaces;
 }
 
 const UNKNOWN = 'Owner not known';

@@ -8,7 +8,16 @@
  * pick. It is off until Settings turns it on.
  */
 import { CompareArrows, PlayArrow, Visibility } from '@mui/icons-material';
-import { Alert, Box, Button, Divider, LinearProgress, Stack, Typography } from '@mui/material';
+import {
+  Alert,
+  Box,
+  Button,
+  Divider,
+  LinearProgress,
+  Link,
+  Stack,
+  Typography,
+} from '@mui/material';
 import { formatDistanceToNow } from 'date-fns';
 import { useState } from 'react';
 import { Link as RouterLink } from 'react-router-dom';
@@ -32,6 +41,7 @@ import { groupRefusals, type RefusalGroup } from '../lib/refusals';
 import { useMetadataSync } from '../model/useMetadataSync';
 import { AccessCheck } from './AccessCheck';
 import { ChangesGrid } from './ChangesGrid';
+import { PastPasses } from './PastPasses';
 import { ScopeTable } from './ScopeTable';
 import { SyncScope } from './SyncScope';
 
@@ -168,7 +178,12 @@ function ReportView({
       {report.totals.conflicts > 0 && (
         <Typography variant="body2" color="text.secondary">
           {plural(report.totals.conflicts, 'conflict')}: the same field says different things in two
-          places, and nothing is written for it until you pick. Click one below to pick.
+          places, and nothing is written for it until you pick. Click one below to pick, or work
+          through them table by table under{' '}
+          <Link component={RouterLink} to="/data-catalog?tab=descriptions">
+            Data catalog › Descriptions
+          </Link>
+          .
         </Typography>
       )}
       <ChangesGrid
@@ -326,6 +341,7 @@ export function MetadataSyncPanel() {
               onPick={onPick}
               settled={settled}
             />
+            <PastPasses runs={status?.runs ?? []} />
           </>
         ) : (
           <EmptyState

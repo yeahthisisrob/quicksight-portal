@@ -1047,6 +1047,66 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/metadata-sync/tables": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Every table the sync covers, as the last pass found it
+         * @description One row per table of the last preview or run: how many of its columns are described in at least one place, and what is waiting - fields two places disagree on, fields a place does not show yet, places that failed. The list a steward works from. Empty, with `builtAt` null, until a pass has run.
+         */
+        get: operations["getMetadataSyncTables"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/metadata-sync/table": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * One synced table, read now
+         * @description Reads the Glue table and each of its assets now and says, per field, what the portal keeps and where it came from, what each place shows, what waits for a person, and the table's history. Writes nothing. The table must have been in the last pass.
+         */
+        get: operations["getMetadataSyncTable"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/metadata-sync/table/sync": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Sync one table now
+         * @description Syncs one table without waiting for the next pass: adopts its edits and writes what each place is missing, a settled conflict's pick among them. Refused when the stack was deployed without the sync's write access.
+         */
+        post: operations["postMetadataSyncTableSync"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/metadata-sync/sync": {
         parameters: {
             query?: never;
@@ -7034,6 +7094,123 @@ export interface components {
             from: string;
             /** @description The text the portal kept before. */
             replaced?: string;
+            /** @description What the places that lost said, when the survivorship rule picked this over them. */
+            lost?: {
+                [key: string]: string;
+            };
+        };
+        /**
+         * @description Who settles a field two places disagree on - a person, or the kind of place that always wins.
+         * @enum {string}
+         */
+        MetadataSyncSurvivorship: "steward" | "smus" | "glue";
+        MetadataSyncCatalogueRow: {
+            database: string;
+            table: string;
+            projectId?: string;
+            /** @description Columns the table has in Glue. */
+            columns: number;
+            /** @description Of those, the columns with a description in at least one place. */
+            described: number;
+            tableDescribed: boolean;
+            /** @description Fields waiting for a person to pick. */
+            conflicts: number;
+            /** @description Fields a place does not show yet - to write, or that failed to write. */
+            pending: number;
+            /** @description Places that could not be read or written. */
+            failed: number;
+            /** @description Places the text lives - the Glue table and each asset. */
+            places: number;
+            /** @description The table is not in Glue. */
+            noGlue?: boolean;
+        };
+        MetadataSyncCatalogue: {
+            /**
+             * Format: date-time
+             * @description When the pass that read these finished; null before any pass.
+             */
+            builtAt: string | null;
+            /** @enum {string|null} */
+            mode: "preview" | "run" | null;
+            survivorship: components["schemas"]["MetadataSyncSurvivorship"];
+            /** @description The stack was deployed with the sync's write access, so one table can be synced now. */
+            writes: boolean;
+            /** @description The projects the tables belong to, by name. */
+            projects: components["schemas"]["MetadataSyncProjectRef"][];
+            tables: components["schemas"]["MetadataSyncCatalogueRow"][];
+        };
+        MetadataSyncKeptText: {
+            value: string;
+            /**
+             * @description Where it was first written; `resolved` when a person picked it.
+             * @enum {string}
+             */
+            from: "glue" | "smus" | "resolved";
+            /** Format: date-time */
+            at: string;
+            by?: string;
+        };
+        /** @description One column, or the table itself (`#table`) - what is kept and what each place shows. */
+        MetadataSyncTableField: {
+            key: string;
+            description?: components["schemas"]["MetadataSyncKeptText"];
+            businessName?: components["schemas"]["MetadataSyncKeptText"];
+            shown: {
+                /** @description By place (`glue`, `smus:<asset id>`); a place showing nothing is absent. */
+                description: {
+                    [key: string]: string;
+                };
+                businessName: {
+                    [key: string]: string;
+                };
+            };
+        };
+        MetadataSyncRecordChange: {
+            /** Format: date-time */
+            at: string;
+            key: string;
+            field: components["schemas"]["MetadataSyncField"];
+            /** @enum {string} */
+            from: "glue" | "smus" | "resolved";
+            value: string;
+            replaced?: string;
+            by?: string;
+            /** @description The survivorship rule picked it over another place's text. */
+            rule?: boolean;
+        };
+        MetadataSyncTableDetail: {
+            row: components["schemas"]["MetadataSyncCatalogueRow"];
+            result: components["schemas"]["MetadataSyncTableResult"];
+            places: {
+                side: string;
+                kind: components["schemas"]["MetadataSyncSideKind"];
+                label: string;
+            }[];
+            fields: components["schemas"]["MetadataSyncTableField"][];
+            /** @description The table's last changes, newest first. */
+            history: components["schemas"]["MetadataSyncRecordChange"][];
+            /** @description The stack was deployed with the sync's write access. */
+            writes: boolean;
+        };
+        MetadataSyncRunSummary: {
+            jobId?: string;
+            mode: components["schemas"]["MetadataSyncMode"];
+            /** Format: date-time */
+            startedAt: string;
+            /** Format: date-time */
+            finishedAt: string;
+            startedBy?: string;
+            totals: components["schemas"]["MetadataSyncTotals"];
+        };
+        MetadataSyncTotals: {
+            /** @description Every table in scope, whether or not anything changed. */
+            tables: number;
+            adoptions: number;
+            conflicts: number;
+            /** @description Fields written, or to write in a preview. */
+            writes: number;
+            /** @description Places that could not be read or written. */
+            failed: number;
         };
         MetadataSyncConflict: {
             key: string;
@@ -7106,16 +7283,7 @@ export interface components {
              * @description When the SMUS snapshot the pass read was taken.
              */
             snapshotAt: string;
-            totals: {
-                /** @description Every table in scope, whether or not anything changed. */
-                tables: number;
-                adoptions: number;
-                conflicts: number;
-                /** @description Fields written, or to write in a preview. */
-                writes: number;
-                /** @description Places that could not be read or written. */
-                failed: number;
-            };
+            totals: components["schemas"]["MetadataSyncTotals"];
             /** @description What could not be read while finding the tables in scope, in words. */
             problems?: string[];
             /** @description Every project in scope, picked producers first, with its Glue databases. Absent on reports from before it was kept. */
@@ -7130,7 +7298,11 @@ export interface components {
             smusConfigured: boolean;
             /** @description Projects whose own assets are synced beside the published listings. */
             projectIds?: string[];
+            includeListings?: boolean;
+            survivorship?: components["schemas"]["MetadataSyncSurvivorship"];
             scope?: components["schemas"]["MetadataSyncScope"];
+            /** @description Past previews and runs, newest first, each in a line. */
+            runs?: components["schemas"]["MetadataSyncRunSummary"][];
             lastPreview: components["schemas"]["MetadataSyncReport"] | null;
             lastRun: components["schemas"]["MetadataSyncReport"] | null;
         };
@@ -7149,6 +7321,8 @@ export interface components {
             /** @description Projects the portal reads published listings from (Settings › SMUS). Empty means every project. */
             listings: components["schemas"]["MetadataSyncProjectRef"][];
             listingsFrom: components["schemas"]["SettingSource"];
+            survivorship?: components["schemas"]["MetadataSyncSurvivorship"];
+            survivorshipFrom?: components["schemas"]["SettingSource"];
         };
         MetadataSyncDatabaseAccess: {
             database: string;
@@ -8872,6 +9046,91 @@ export interface operations {
                     "application/json": {
                         success: boolean;
                         data: components["schemas"]["MetadataSyncAccess"];
+                    };
+                };
+            };
+            400: components["responses"]["BadRequest"];
+            401: components["responses"]["Unauthorized"];
+        };
+    };
+    getMetadataSyncTables: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The tables */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        success: boolean;
+                        data: components["schemas"]["MetadataSyncCatalogue"];
+                    };
+                };
+            };
+            400: components["responses"]["BadRequest"];
+            401: components["responses"]["Unauthorized"];
+        };
+    };
+    getMetadataSyncTable: {
+        parameters: {
+            query: {
+                database: string;
+                table: string;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The table */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        success: boolean;
+                        data: components["schemas"]["MetadataSyncTableDetail"];
+                    };
+                };
+            };
+            400: components["responses"]["BadRequest"];
+            401: components["responses"]["Unauthorized"];
+        };
+    };
+    postMetadataSyncTableSync: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": {
+                    database: string;
+                    table: string;
+                };
+            };
+        };
+        responses: {
+            /** @description The table as it stands after the sync */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        success: boolean;
+                        data: components["schemas"]["MetadataSyncTableDetail"];
                     };
                 };
             };

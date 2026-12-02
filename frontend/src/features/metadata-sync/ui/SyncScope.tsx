@@ -2,7 +2,8 @@
  * SyncScope - what the metadata sync covers, before any pass runs, and
  * where to change it. The sync has its own scope, apart from what the
  * portal reads: the projects picked to sync, every table each one owns,
- * and, when switched on, the portal's own published listings. When the
+ * and, when switched on, the portal's own published listings; and who
+ * settles a field two places disagree on. When the
  * access check has run, each picked project says how many tables the role
  * found in it, and one it found nothing in is marked.
  */
@@ -12,6 +13,8 @@ import type { ReactNode } from 'react';
 import { Link as RouterLink } from 'react-router-dom';
 
 import type { MetadataSyncAccess, MetadataSyncScope } from '@/shared/api/modules/metadataSync';
+
+import { SURVIVORSHIP_LABEL } from '../lib/catalogue';
 
 const SET_BY_DEPLOYMENT = 'Set by the deployment. Saving a choice in Settings replaces it.';
 const SYNC_SETTINGS = '/settings?section=metadataSync';
@@ -128,6 +131,25 @@ export function SyncScope({
             : 'Not included'}
         </Typography>
       </Row>
+      {scope.survivorship && (
+        <Row
+          title="When two places disagree"
+          note={
+            <>
+              {scope.survivorship === 'steward'
+                ? 'Nothing is written for that field until someone picks, under '
+                : 'The other place is written over. What the rule cannot decide waits under '}
+              <Link component={RouterLink} to="/data-catalog?tab=descriptions">
+                Data catalog › Descriptions
+              </Link>
+              .{scope.survivorshipFrom === 'env' ? ` ${SET_BY_DEPLOYMENT}` : ''}
+            </>
+          }
+          action={<EditButton label="Edit" />}
+        >
+          <Typography variant="body2">{SURVIVORSHIP_LABEL[scope.survivorship]}</Typography>
+        </Row>
+      )}
     </Box>
   );
 }

@@ -13,6 +13,12 @@ export type MetadataSyncDatabaseGroup = components['schemas']['MetadataSyncDatab
 export type MetadataSyncScope = components['schemas']['MetadataSyncScope'];
 export type MetadataSyncAccess = components['schemas']['MetadataSyncAccess'];
 export type MetadataSyncDatabaseAccess = components['schemas']['MetadataSyncDatabaseAccess'];
+export type MetadataSyncCatalogue = components['schemas']['MetadataSyncCatalogue'];
+export type MetadataSyncCatalogueRow = components['schemas']['MetadataSyncCatalogueRow'];
+export type MetadataSyncTableDetail = components['schemas']['MetadataSyncTableDetail'];
+export type MetadataSyncTableField = components['schemas']['MetadataSyncTableField'];
+export type MetadataSyncRunSummary = components['schemas']['MetadataSyncRunSummary'];
+export type MetadataSyncSurvivorship = components['schemas']['MetadataSyncSurvivorship'];
 
 /**
  * Metadata sync: table and column descriptions kept the same in Glue and
@@ -48,6 +54,30 @@ export const metadataSyncApi = {
     return unwrap(
       await client.POST('/api/metadata-sync/resolve', { body: pick }),
       'Failed to settle the conflict'
+    );
+  },
+
+  /** Every table of the last pass: how much of each is described, and what waits for a person. */
+  async getTables() {
+    return unwrap(
+      await client.GET('/api/metadata-sync/tables'),
+      'Failed to fetch the synced tables'
+    );
+  },
+
+  /** One table read now: what is kept, what each place shows, its conflicts and its history. */
+  async getTable(database: string, table: string) {
+    return unwrap(
+      await client.GET('/api/metadata-sync/table', { params: { query: { database, table } } }),
+      'Failed to read the table'
+    );
+  },
+
+  /** Sync one table now, without waiting for the next pass. */
+  async syncTable(database: string, table: string) {
+    return unwrap(
+      await client.POST('/api/metadata-sync/table/sync', { body: { database, table } }),
+      'Failed to sync the table'
     );
   },
 };

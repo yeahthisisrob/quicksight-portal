@@ -155,6 +155,20 @@ export const SETTINGS_CATALOG: SettingGroupSpec[] = [
         envVar: 'METADATA_SYNC_INCLUDE_LISTINGS',
         default: true,
       },
+      {
+        key: 'metadataSync.survivorship',
+        label: 'When two places disagree',
+        description:
+          'An edit made in one place is always adopted and copied to the rest. This is for a field edited in two places since the last sync, or text found in a place the sync had never written. A person picks under Data catalog › Descriptions, or one kind of place always wins and the other is written over. A rule still leaves a field to a person when the winning place itself says two things.',
+        type: 'select',
+        envVar: 'METADATA_SYNC_SURVIVORSHIP',
+        default: 'steward',
+        options: [
+          { value: 'steward', label: 'A person picks' },
+          { value: 'smus', label: 'SageMaker Unified Studio wins' },
+          { value: 'glue', label: 'Glue wins' },
+        ],
+      },
     ],
   },
   {
