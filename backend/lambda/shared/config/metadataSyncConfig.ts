@@ -17,7 +17,12 @@ export interface MetadataSyncConfig {
   projectIds: string[];
   /** Also sync the published listings the portal reads (its SMUS export). */
   includeListings: boolean;
+  /** Who settles a field two places disagree on: a person, or the kind of place that wins. */
+  survivorship: 'steward' | 'smus' | 'glue';
 }
+
+const survivorshipOf = (value: unknown): MetadataSyncConfig['survivorship'] =>
+  value === 'smus' || value === 'glue' ? value : 'steward';
 
 export function getMetadataSyncConfig(): MetadataSyncConfig {
   const turnedOn = settingsStore.get('metadataSync.enabled') === true;
@@ -28,5 +33,6 @@ export function getMetadataSyncConfig(): MetadataSyncConfig {
     smusConfigured,
     projectIds: settingsStore.getList('metadataSync.projectIds'),
     includeListings: settingsStore.get('metadataSync.includeListings') !== false,
+    survivorship: survivorshipOf(settingsStore.get('metadataSync.survivorship')),
   };
 }

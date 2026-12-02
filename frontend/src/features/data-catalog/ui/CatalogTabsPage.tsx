@@ -7,7 +7,7 @@
  */
 import { CloudSync } from '@mui/icons-material';
 import { Alert, AlertTitle, Box, Button, Stack } from '@mui/material';
-import { useEffect, useMemo, useState } from 'react';
+import { type ReactNode, useEffect, useMemo, useState } from 'react';
 import { Link as RouterLink } from 'react-router-dom';
 
 import { getApiErrorMessage } from '@/shared/api';
@@ -49,12 +49,23 @@ function NoExport() {
 
 export function CatalogTabsPage({
   initialTab,
+  descriptions,
 }: {
   /** Stories only; the URL is the source of truth otherwise. */
   initialTab?: CatalogTab;
+  /**
+   * The Descriptions section, which is another feature's to draw (the
+   * metadata sync's list of table and column text); the page hands it in.
+   * The section is listed only when it is given.
+   */
+  descriptions?: ReactNode;
 }) {
   const [url, setUrl] = useCatalogUrlState();
-  const tab: CatalogTab = url.tab ?? initialTab ?? DEFAULT_CATALOG_TAB;
+  const asked: CatalogTab = url.tab ?? initialTab ?? DEFAULT_CATALOG_TAB;
+  const tab: CatalogTab = asked === 'descriptions' && !descriptions ? DEFAULT_CATALOG_TAB : asked;
+  const sections = descriptions
+    ? [...SECTIONS, { id: 'descriptions' as const, label: 'Descriptions' }]
+    : SECTIONS;
   const [search, setSearch] = useState(url.q ?? '');
   const [outsideCount, setOutsideCount] = useState<number | undefined>();
 
@@ -85,7 +96,9 @@ export function CatalogTabsPage({
     setUrl({ tab: 'calculated-fields', field: key, conflicts: undefined });
 
   let body: React.ReactNode;
-  if (projects.isError) {
+  if (tab === 'descriptions') {
+    body = descriptions;
+  } else if (projects.isError) {
     body = (
       <Alert severity="error">
         <AlertTitle>The catalog could not be loaded</AlertTitle>
@@ -144,7 +157,7 @@ export function CatalogTabsPage({
         description="What SMUS does not have: every calculated field, its lineage and its conflicts, tied back to the SMUS columns it reads."
         actions={
           <Stack direction="row" spacing={2} sx={{ alignItems: 'flex-start' }}>
-            {configured && projectOptions.length > 0 && (
+            {configured && projectOptions.length > 0 && tab !== 'descriptions' && (
               <ProjectSelect
                 projects={projectOptions}
                 allowAll={spansProjects}
@@ -160,7 +173,7 @@ export function CatalogTabsPage({
         }
       />
       <SectionNav<CatalogTab>
-        sections={SECTIONS}
+        sections={sections}
         value={tab}
         onChange={(next) => {
           setSearch('');

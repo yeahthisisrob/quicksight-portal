@@ -7,10 +7,13 @@ import type { MockRoute } from '../../../../../.storybook/mocks/api';
 import type { JobMetadata } from '../../../../shared/api/modules/jobs';
 import type {
   MetadataSyncAccess,
+  MetadataSyncCatalogue,
+  MetadataSyncCatalogueRow,
   MetadataSyncDatabaseGroup,
   MetadataSyncProjectGroup,
   MetadataSyncReport,
   MetadataSyncStatus,
+  MetadataSyncTableDetail,
 } from '../../../../shared/api/modules/metadataSync';
 
 const HOUR_MS = 60 * 60 * 1000;
@@ -260,7 +263,31 @@ const ON = {
     includeListings: true,
     listings: [{ id: 'proj-analytics', name: 'Analytics' }],
     listingsFrom: 'stored' as const,
+    survivorship: 'steward' as const,
+    survivorshipFrom: 'default' as const,
   },
+  runs: [
+    {
+      mode: 'preview' as const,
+      startedAt: ago(2),
+      finishedAt: ago(2),
+      startedBy: 'dana@example.com',
+      totals: { tables: 42, adoptions: 2, conflicts: 1, writes: 4, failed: 0 },
+    },
+    {
+      mode: 'run' as const,
+      startedAt: ago(26),
+      finishedAt: ago(26),
+      totals: { tables: 42, adoptions: 5, conflicts: 0, writes: 11, failed: 0 },
+    },
+    {
+      mode: 'run' as const,
+      startedAt: ago(50),
+      finishedAt: ago(50),
+      startedBy: 'dana@example.com',
+      totals: { tables: 40, adoptions: 31, conflicts: 3, writes: 212, failed: 2 },
+    },
+  ],
 };
 
 const ROLE = 'arn:aws:iam::111122223333:role/QuicksightPortalStack-LambdaRole';
@@ -405,6 +432,215 @@ export const STATUS_REFUSED: MetadataSyncStatus = {
   lastPreview: null,
   lastRun: RUN_REFUSED,
 };
+
+const tableRow = (
+  database: string,
+  table: string,
+  over: Partial<MetadataSyncCatalogueRow> = {}
+): MetadataSyncCatalogueRow => ({
+  database,
+  table,
+  projectId: 'proj-pipeline',
+  columns: 12,
+  described: 12,
+  tableDescribed: true,
+  conflicts: 0,
+  pending: 0,
+  failed: 0,
+  places: 2,
+  ...over,
+});
+
+const CATALOGUE_BASE = {
+  builtAt: ago(2),
+  mode: 'preview' as const,
+  survivorship: 'steward' as const,
+  writes: true,
+  projects: [
+    { id: 'proj-pipeline', name: 'Sales data' },
+    { id: 'proj-analytics', name: 'Analytics' },
+  ],
+};
+
+/** A few tables in every state: one to settle, some to write, some bare, most described. */
+export const CATALOGUE: MetadataSyncCatalogue = {
+  ...CATALOGUE_BASE,
+  tables: [
+    tableRow('stg_sales', 'orders', { conflicts: 1, pending: 3, described: 9 }),
+    tableRow('stg_sales', 'customers', { pending: 4, described: 7 }),
+    tableRow('raw_sales', 'orders_raw', { described: 0, tableDescribed: false, columns: 18 }),
+    tableRow('raw_sales', 'refunds_raw', { described: 0, tableDescribed: false, columns: 9 }),
+    tableRow('stg_sales', 'refunds', { described: 4 }),
+    tableRow('sales_mart', 'daily_revenue', { tableDescribed: false }),
+    tableRow('sales_mart', 'orders_by_region', { projectId: 'proj-analytics', places: 3 }),
+    tableRow('sales_mart', 'customer_value'),
+    tableRow('stg_sales', 'returns', { failed: 1, pending: 2, described: 6 }),
+    tableRow('raw_sales', 'legacy_orders', { noGlue: true, columns: 5, described: 5, places: 2 }),
+  ],
+};
+
+const MANY_ROWS = 8664;
+const SPREAD = 13;
+/** As many tables as a whole lake: the list scrolls inside itself. */
+export const CATALOGUE_MANY: MetadataSyncCatalogue = {
+  ...CATALOGUE_BASE,
+  tables: Array.from({ length: MANY_ROWS }, (_, i) =>
+    tableRow(`lake_${String(i % 40).padStart(2, '0')}`, `table_${String(i).padStart(4, '0')}`, {
+      described: i % SPREAD,
+      tableDescribed: i % 3 !== 0,
+      conflicts: i % 400 === 0 ? 1 : 0,
+      pending: i % 90 === 0 ? 2 : 0,
+    })
+  ),
+};
+
+export const CATALOGUE_EMPTY: MetadataSyncCatalogue = {
+  ...CATALOGUE_BASE,
+  builtAt: null,
+  mode: null,
+  tables: [],
+};
+
+/** stg_sales.orders read now: one conflict, three fields Glue does not show, a little history. */
+const TABLE_DETAIL: MetadataSyncTableDetail = {
+  row: tableRow('stg_sales', 'orders', { conflicts: 1, pending: 3, described: 9 }),
+  result: {
+    database: 'stg_sales',
+    table: 'orders',
+    projectId: 'proj-pipeline',
+    adoptions: [],
+    conflicts: [
+      {
+        key: 'placed_at',
+        field: 'description',
+        kept: 'When the order was placed.',
+        sides: {
+          glue: 'Timestamp the customer submitted the order, in UTC.',
+          [ASSET]: 'When the order was placed, store local time.',
+        },
+      },
+    ],
+    sides: [
+      {
+        side: 'glue',
+        kind: 'glue',
+        label: 'stg_sales.orders',
+        outcome: 'would-write',
+        writes: [
+          { key: 'order_id', field: 'description', value: 'The order, one row each.' },
+          { key: 'status', field: 'description', value: 'Where the order is in fulfilment.' },
+          { key: '#table', field: 'description', value: 'Every order, cleaned.' },
+        ],
+      },
+      { side: ASSET, kind: 'smus', label: 'Orders', outcome: 'unchanged', writes: [] },
+    ],
+  },
+  places: [
+    { side: 'glue', kind: 'glue', label: 'stg_sales.orders' },
+    { side: ASSET, kind: 'smus', label: 'Orders' },
+  ],
+  fields: [
+    {
+      key: '#table',
+      description: { value: 'Every order, cleaned.', from: 'smus', at: ago(30) },
+      businessName: { value: 'Orders', from: 'smus', at: ago(30) },
+      shown: {
+        description: { [ASSET]: 'Every order, cleaned.' },
+        businessName: { [ASSET]: 'Orders' },
+      },
+    },
+    {
+      key: 'order_id',
+      description: { value: 'The order, one row each.', from: 'smus', at: ago(30) },
+      shown: { description: { [ASSET]: 'The order, one row each.' }, businessName: {} },
+    },
+    {
+      key: 'placed_at',
+      description: { value: 'When the order was placed.', from: 'glue', at: ago(200) },
+      shown: {
+        description: {
+          glue: 'Timestamp the customer submitted the order, in UTC.',
+          [ASSET]: 'When the order was placed, store local time.',
+        },
+        businessName: {},
+      },
+    },
+    {
+      key: 'status',
+      description: {
+        value: 'Where the order is in fulfilment.',
+        from: 'resolved',
+        at: ago(72),
+        by: 'dana@example.com',
+      },
+      shown: { description: { [ASSET]: 'Where the order is in fulfilment.' }, businessName: {} },
+    },
+    { key: 'warehouse_code', shown: { description: {}, businessName: {} } },
+  ],
+  history: [
+    {
+      at: ago(72),
+      key: 'status',
+      field: 'description',
+      from: 'resolved',
+      value: 'Where the order is in fulfilment.',
+      replaced: 'Order status.',
+      by: 'dana@example.com',
+    },
+    {
+      at: ago(200),
+      key: 'placed_at',
+      field: 'description',
+      from: 'glue',
+      value: 'When the order was placed.',
+    },
+  ],
+  writes: true,
+};
+
+/** The steward's list, a table read on opening, and a pick or a sync that leaves it in step. */
+export function descriptionsRoutes(catalogue: MetadataSyncCatalogue): MockRoute[] {
+  let detail = TABLE_DETAIL;
+  const settle = () => {
+    detail = {
+      ...detail,
+      row: { ...detail.row, conflicts: 0, pending: 0 },
+      result: {
+        ...detail.result,
+        conflicts: [],
+        sides: detail.result.sides.map((s) => ({
+          ...s,
+          outcome: 'unchanged' as const,
+          writes: [],
+        })),
+      },
+    };
+    return { body: { success: true, data: detail } };
+  };
+  return [
+    {
+      method: 'get',
+      url: '/metadata-sync/tables',
+      respond: () => ({ body: { success: true, data: catalogue } }),
+    },
+    {
+      method: 'get',
+      url: '/metadata-sync/table',
+      respond: () => ({ body: { success: true, data: detail } }),
+    },
+    { method: 'post', url: '/metadata-sync/table/sync', respond: settle },
+    {
+      method: 'post',
+      url: '/metadata-sync/resolve',
+      respond: () => ({
+        body: {
+          success: true,
+          data: { database: 'stg_sales', table: 'orders', key: 'placed_at', field: 'description' },
+        },
+      }),
+    },
+  ];
+}
 
 /** Status plus a pass that completes after a few polls and a conflict that can be settled. */
 export function metadataSyncRoutes(

@@ -12,10 +12,11 @@ import type { JobStateService } from '../../../shared/services/jobs/JobStateServ
 import { settingsStore } from '../../../shared/services/settings/SettingsStore';
 import { SmusService } from '../../../shared/services/smus/SmusService';
 import { logger } from '../../../shared/utils/logger';
+import type { PassTable } from '../lib/scopeGroups';
 import { MetadataSyncService } from '../services/MetadataSyncService';
 import { MetadataSyncStore, type PassCheckpoint } from '../services/MetadataSyncStore';
 import { resolveScope } from '../services/syncScope';
-import type { SyncMode, SyncReport } from '../types';
+import type { CatalogueRow, SyncMode, SyncReport } from '../types';
 
 const PROGRESS = { started: 5, read: 10, done: 100 } as const;
 /** Progress is written every this many tables, not after each. */
@@ -37,11 +38,38 @@ function reportSummary(report: SyncReport): string {
   return parts.join(', ');
 }
 
+const byName = (a: CatalogueRow, b: CatalogueRow) =>
+  `${a.database}.${a.table}`.localeCompare(`${b.database}.${b.table}`);
+
 export class MetadataSyncProcessor {
   public constructor(
     private readonly jobStateService: JobStateService,
     private readonly jobId: string
   ) {}
+
+  /** What the steward's list and the past passes read: every table as it stood, and this pass in a line. */
+  private async keepCatalogue(
+    store: MetadataSyncStore,
+    mode: SyncMode,
+    report: SyncReport,
+    passed: readonly PassTable[]
+  ): Promise<void> {
+    await store.putCatalogue({
+      version: 1,
+      builtAt: report.finishedAt,
+      mode,
+      tables: passed.flatMap((p) => (p.row ? [p.row] : [])).sort(byName),
+    });
+    await store.putPlaces(passed.flatMap((p) => (p.places ? [p.places] : [])));
+    await store.addRun({
+      ...(report.jobId ? { jobId: report.jobId } : {}),
+      mode,
+      startedAt: report.startedAt,
+      finishedAt: report.finishedAt,
+      ...(report.startedBy ? { startedBy: report.startedBy } : {}),
+      totals: report.totals,
+    });
+  }
 
   /**
    * One slice of a pass. With a deadline it stops starting tables before
@@ -107,7 +135,9 @@ export class MetadataSyncProcessor {
       new GlueAdapter(smus.region),
       dataZone,
       store,
-      smus.domainId
+      smus.domainId,
+      undefined,
+      config.survivorship === 'steward' ? undefined : config.survivorship
     );
     const input = {
       mode,
@@ -139,6 +169,7 @@ export class MetadataSyncProcessor {
     }
     const report = service.report(input, passed, checkpoint.startedAt);
     await store.putReport(report);
+    await this.keepCatalogue(store, mode, report, passed);
 
     for (const table of report.tables) {
       const name = `${table.database}.${table.table}`;

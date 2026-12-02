@@ -26,15 +26,19 @@ import { groupScope, type PassTable, type ScopeProject } from '../lib/scopeGroup
 import { smusRevision, smusShown } from '../lib/smusText';
 import { isView, referencedTables, viewSql } from '../lib/viewSql';
 import {
+  type CatalogueRow,
   type FieldWrite,
   GLUE_SIDE,
   type Shown,
   type SideId,
+  type SideKind,
   type SideResult,
   type SyncMode,
   type SyncReport,
   smusSide,
   TABLE_KEY,
+  type TablePlaces,
+  type TableRecord,
   type TableResult,
 } from '../types';
 import type { SyncRecords } from './MetadataSyncStore';
@@ -95,6 +99,72 @@ interface TableScope {
 }
 
 type GlueRead = { table: Table | null } | { error: string };
+
+/** One table synced: its result, how it stands, and what was read to decide. */
+export interface TableSync {
+  result: TableResult;
+  row: CatalogueRow;
+  /** The record as it stands after the merge. */
+  record: TableRecord;
+  /** What each place read showed. */
+  shown: Record<SideId, Shown>;
+}
+
+const placesOf = (scope: TableScope): TablePlaces => ({
+  ...(scope.catalog ? { catalog: scope.catalog } : {}),
+  database: scope.database,
+  table: scope.table,
+  ...(scope.projectId ? { projectId: scope.projectId } : {}),
+  assets: scope.assets.map((asset) => ({
+    assetId: asset.assetId,
+    label: asset.label,
+    ...(asset.columns ? { columns: [...asset.columns] } : {}),
+  })),
+});
+
+const scopeOf = (places: TablePlaces): TableScope => ({
+  ...places,
+  assets: places.assets.map((asset) => ({
+    assetId: asset.assetId,
+    label: asset.label,
+    ...(asset.columns ? { columns: new Set(asset.columns) } : {}),
+  })),
+});
+
+/** How a table stands: how much of it is described anywhere, and what is waiting. */
+function rowOf(
+  scope: TableScope,
+  result: TableResult,
+  record: TableRecord,
+  shown: Record<SideId, Shown>
+): CatalogueRow {
+  const glue = shown[GLUE_SIDE];
+  const columns = Object.keys(glue ?? record.text).filter((key) => key !== TABLE_KEY);
+  const disputed = new Set(
+    result.conflicts.filter((c) => c.field === 'description').map((c) => c.key)
+  );
+  const has = (key: string) =>
+    Boolean(record.text[key]?.description?.value) ||
+    disputed.has(key) ||
+    Object.values(shown).some((side) => Boolean(side[key]?.description?.trim()));
+  return {
+    database: scope.database,
+    table: scope.table,
+    ...(scope.projectId ? { projectId: scope.projectId } : {}),
+    columns: columns.length,
+    described: columns.filter(has).length,
+    tableDescribed: has(TABLE_KEY),
+    conflicts: result.conflicts.length,
+    pending: result.sides
+      .filter((s) => s.outcome === 'would-write' || s.outcome === 'failed')
+      .reduce((n, s) => n + s.writes.length, 0),
+    failed: result.sides.filter((s) => s.outcome === 'failed').length,
+    places: result.sides.length,
+    ...(result.sides.some((s) => s.kind === 'glue' && s.outcome === 'missing')
+      ? { noGlue: true as const }
+      : {}),
+  };
+}
 
 const tableKey = (database: string, table: string) => `${database}.${table}`.toLowerCase();
 
@@ -179,8 +249,25 @@ export class MetadataSyncService {
     private readonly dataZone: AssetWriter,
     private readonly records: SyncRecords,
     private readonly domainId: string,
-    private readonly now: () => Date = () => new Date()
+    private readonly now: () => Date = () => new Date(),
+    /** The kind of place that wins a conflict; absent, a person picks. */
+    private readonly winner?: SideKind
   ) {}
+
+  /**
+   * One table by itself, from the places the last pass resolved for it:
+   * a steward's look at how it stands (a preview) or a write of it now.
+   */
+  public async syncOne(places: TablePlaces, mode: SyncMode): Promise<TableSync> {
+    const scope = scopeOf(places);
+    let read: GlueRead;
+    try {
+      read = { table: await this.glue.getTable(scope.database, scope.table, scope.catalog) };
+    } catch (error) {
+      read = { error: errorMessage(error) };
+    }
+    return this.syncTable(scope, mode, read);
+  }
 
   /** One whole pass: every table in scope, then the report. */
   public async run(input: PassInput): Promise<SyncReport> {
@@ -207,10 +294,12 @@ export class MetadataSyncService {
     await this.pooled(
       todo,
       async (scope) => {
-        const result = await this.syncTable(scope, input.mode, glue.get(scope) ?? { table: null });
+        const synced = await this.syncTable(scope, input.mode, glue.get(scope) ?? { table: null });
         passed.push({
-          result: { ...result, ...(scope.projectId ? { projectId: scope.projectId } : {}) },
+          result: synced.result,
           views: scope.assets.filter((asset) => asset.columns).length,
+          row: synced.row,
+          places: placesOf(scope),
         });
         done += 1;
         await input.progress?.(done, scopes.length);
@@ -298,7 +387,7 @@ export class MetadataSyncService {
     await Promise.all(Array.from({ length: Math.min(CONCURRENCY, queue.length) }, worker));
   }
 
-  private async syncTable(scope: TableScope, mode: SyncMode, read: GlueRead): Promise<TableResult> {
+  private async syncTable(scope: TableScope, mode: SyncMode, read: GlueRead): Promise<TableSync> {
     const { database, table } = scope;
     const now = this.now().toISOString();
     const sides: SideResult[] = [];
@@ -353,7 +442,7 @@ export class MetadataSyncService {
 
     const before =
       (await this.records.getRecord(database, table)) ?? emptyRecord(database, table, now);
-    const merged = mergeTable(before, shown, now);
+    const merged = mergeTable(before, shown, now, this.winner);
     const record = merged.record;
 
     for (const result of sides) {
@@ -402,7 +491,15 @@ export class MetadataSyncService {
         await this.records.putRecord({ ...record, updatedAt: now });
       }
     }
-    return { database, table, adoptions: merged.adoptions, conflicts: merged.conflicts, sides };
+    const result: TableResult = {
+      database,
+      table,
+      ...(scope.projectId ? { projectId: scope.projectId } : {}),
+      adoptions: merged.adoptions,
+      conflicts: merged.conflicts,
+      sides,
+    };
+    return { result, row: rowOf(scope, result, record, shown), record, shown };
   }
 
   /** Read, write at the version read, and read again when a load committed in between. */

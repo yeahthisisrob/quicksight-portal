@@ -8,9 +8,14 @@ import type {
   SmusCatalogAssetSummary,
 } from '@/shared/api/modules/data-catalog';
 
-export type CatalogTab = 'calculated-fields' | 'columns' | 'smus';
+export type CatalogTab = 'calculated-fields' | 'columns' | 'smus' | 'descriptions';
 
-const CATALOG_TABS: readonly CatalogTab[] = ['calculated-fields', 'columns', 'smus'];
+const CATALOG_TABS: readonly CatalogTab[] = [
+  'calculated-fields',
+  'columns',
+  'smus',
+  'descriptions',
+];
 export const DEFAULT_CATALOG_TAB: CatalogTab = 'calculated-fields';
 
 export interface CatalogUrlState {

@@ -61,9 +61,13 @@ export function changeRows(report: MetadataSyncReport): ChangeRow[] {
         name,
         key: adoption.key,
         field: adoption.field,
-        place: `from ${placeName(adoption.from)}`,
+        place: `from ${placeName(adoption.from)}${adoption.lost ? ', by the rule' : ''}`,
         value: adoption.value,
-        ...(adoption.replaced ? { was: adoption.replaced } : {}),
+        ...(adoption.lost
+          ? { was: Object.values(adoption.lost).join(' | ') }
+          : adoption.replaced
+            ? { was: adoption.replaced }
+            : {}),
       });
     }
     for (const side of table.sides) {

@@ -20,9 +20,17 @@ import { createResponse, errorResponse, successResponse } from '../../../shared/
 import { logger } from '../../../shared/utils/logger';
 import { emptyRecord, resolveConflict } from '../lib/merge';
 import { checkAccess } from '../services/accessCheck';
+import { MetadataSyncService } from '../services/MetadataSyncService';
 import { MetadataSyncStore } from '../services/MetadataSyncStore';
 import { resolveScope } from '../services/syncScope';
-import { SYNC_FIELDS, type SyncField, type SyncMode } from '../types';
+import {
+  kindOf,
+  SYNC_FIELDS,
+  type SyncField,
+  type SyncMode,
+  TABLE_KEY,
+  type TableRecord,
+} from '../types';
 
 const NOT_ENABLED = 'Metadata sync is turned off: turn it on in Settings first';
 const NEEDS_SMUS = 'Metadata sync needs SMUS configured: set the domain id in Settings first';
@@ -55,6 +63,8 @@ async function syncScope(config: ReturnType<typeof getMetadataSyncConfig>) {
     projects: named(config.projectIds),
     projectsFrom: settingsStore.source('metadataSync.projectIds'),
     includeListings: config.includeListings,
+    survivorship: config.survivorship,
+    survivorshipFrom: settingsStore.source('metadataSync.survivorship'),
     listings: named(smus.projectIds),
     listingsFrom: settingsStore.source('smus.projectIds'),
   };
@@ -77,14 +87,15 @@ export async function getMetadataSyncStatus(
       });
     }
     const store = new MetadataSyncStore();
-    const [lastPreview, lastRun, scope] = await Promise.all([
+    const [lastPreview, lastRun, scope, runs] = await Promise.all([
       store.getReport('preview'),
       store.getReport('run'),
       syncScope(config),
+      store.getRuns(),
     ]);
     return successResponse(event, {
       success: true,
-      data: { ...config, scope, lastPreview, lastRun },
+      data: { ...config, scope, lastPreview, lastRun, runs },
     });
   } catch (error: any) {
     return failed(event, error, 'Failed to read the metadata sync status');
@@ -259,5 +270,153 @@ export async function resolveMetadataConflict(
     });
   } catch (error: any) {
     return failed(event, error, 'Failed to settle the conflict');
+  }
+}
+
+const WRITES_DEPLOYED = () => process.env.METADATA_SYNC_WRITES === 'true';
+
+/**
+ * Every table of the last pass as it stood: how much of each is described,
+ * and what is waiting for a person. The list a steward works from.
+ * GET /api/metadata-sync/tables
+ */
+export async function getMetadataSyncTables(
+  event: APIGatewayProxyEvent
+): Promise<APIGatewayProxyResult> {
+  try {
+    await requireAuth(event);
+    const config = getMetadataSyncConfig();
+    const smus = getSmusConfig();
+    // Turned off, there is nothing to list: the same answer as before the first pass.
+    const [catalogue, snapshot] = config.turnedOn
+      ? await Promise.all([new MetadataSyncStore().getCatalogue(), snapshotOf(smus)])
+      : [null, null];
+    const used = new Set(catalogue?.tables.map((t) => t.projectId));
+    return successResponse(event, {
+      success: true,
+      data: {
+        builtAt: catalogue?.builtAt ?? null,
+        mode: catalogue?.mode ?? null,
+        survivorship: config.survivorship,
+        writes: WRITES_DEPLOYED(),
+        projects: (snapshot?.projects ?? [])
+          .filter((p) => used.has(p.id))
+          .map((p) => ({ id: p.id, name: p.name })),
+        tables: catalogue?.tables ?? [],
+      },
+    });
+  } catch (error: any) {
+    return failed(event, error, 'Failed to read the synced tables');
+  }
+}
+
+function tableOf(source: Record<string, unknown> | null | undefined) {
+  const database = typeof source?.database === 'string' ? source.database.trim() : '';
+  const table = typeof source?.table === 'string' ? source.table.trim() : '';
+  if (!database || !table) {
+    throw new ValidationError("'database' and 'table' are required");
+  }
+  return { database, table };
+}
+
+/** Each field of the table that says anything anywhere: what is kept, and what each place shows. */
+function fieldsOf(record: TableRecord, shown: Record<string, Record<string, any>>) {
+  const keys = new Set<string>(Object.keys(record.text));
+  for (const side of Object.values(shown)) for (const key of Object.keys(side)) keys.add(key);
+  return [...keys]
+    .sort((a, b) => (a === TABLE_KEY ? -1 : b === TABLE_KEY ? 1 : a.localeCompare(b)))
+    .map((key) => {
+      const kept = record.text[key] ?? {};
+      const shows = (field: SyncField) =>
+        Object.fromEntries(
+          Object.entries(shown).flatMap(([side, s]) =>
+            s[key]?.[field] ? [[side, s[key][field] as string]] : []
+          )
+        );
+      return {
+        key,
+        ...(kept.description ? { description: kept.description } : {}),
+        ...(kept.businessName ? { businessName: kept.businessName } : {}),
+        shown: { description: shows('description'), businessName: shows('businessName') },
+      };
+    });
+}
+
+async function oneTable(event: APIGatewayProxyEvent, mode: SyncMode, from: Record<string, any>) {
+  const config = getMetadataSyncConfig();
+  if (!config.enabled) {
+    throw new ValidationError(config.turnedOn ? NEEDS_SMUS : NOT_ENABLED);
+  }
+  if (mode === 'run' && !WRITES_DEPLOYED()) {
+    throw new ValidationError('Writing is not deployed: the stack was deployed without it');
+  }
+  const { database, table } = tableOf(from);
+  const store = new MetadataSyncStore();
+  const places = await store.getPlaces(database, table);
+  if (!places) {
+    throw new ValidationError(
+      `${database}.${table} was not in the last pass: run a preview to find it`
+    );
+  }
+  const smus = getSmusConfig();
+  const service = new MetadataSyncService(
+    new GlueAdapter(smus.region),
+    new DataZoneAdapter(smus.region),
+    store,
+    smus.domainId,
+    undefined,
+    config.survivorship === 'steward' ? undefined : config.survivorship
+  );
+  const synced = await service.syncOne(places, mode);
+  if (mode === 'run') {
+    await store.putCatalogueRow(synced.row);
+  }
+  return successResponse(event, {
+    success: true,
+    data: {
+      row: synced.row,
+      result: synced.result,
+      places: synced.result.sides.map((s) => ({
+        side: s.side,
+        kind: kindOf(s.side),
+        label: s.label,
+      })),
+      fields: fieldsOf(synced.record, synced.shown),
+      history: synced.record.history,
+      writes: WRITES_DEPLOYED(),
+    },
+  });
+}
+
+/**
+ * One table read now: what the portal keeps for each field and where it
+ * came from, what each place shows, what waits for a person, and its
+ * history. Writes nothing.
+ * GET /api/metadata-sync/table?database=&table=
+ */
+export async function getMetadataSyncTable(
+  event: APIGatewayProxyEvent
+): Promise<APIGatewayProxyResult> {
+  try {
+    await requireAuth(event);
+    return await oneTable(event, 'preview', event.queryStringParameters ?? {});
+  } catch (error: any) {
+    return failed(event, error, 'Failed to read the table');
+  }
+}
+
+/**
+ * One table synced now, without waiting for the next pass: what a steward
+ * presses after settling its conflicts.
+ * POST /api/metadata-sync/table/sync  body: { database, table }
+ */
+export async function syncMetadataTable(
+  event: APIGatewayProxyEvent
+): Promise<APIGatewayProxyResult> {
+  try {
+    await requireAuth(event);
+    return await oneTable(event, 'run', JSON.parse(event.body || '{}'));
+  } catch (error: any) {
+    return failed(event, error, 'Failed to sync the table');
   }
 }

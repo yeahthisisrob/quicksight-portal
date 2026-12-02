@@ -362,3 +362,103 @@ describe('MetadataSyncService', () => {
     expect(h.dataZone.getAsset).toHaveBeenCalledTimes(2);
   });
 });
+
+describe('MetadataSyncService: how a table stands, and one table by itself', () => {
+  const places = {
+    database: 'sales',
+    table: 'orders',
+    assets: [{ assetId: 'a', label: 'orders' }],
+  };
+  const twoColumns = (comment?: string): Table => ({
+    Name: 'orders',
+    VersionId: '1',
+    StorageDescriptor: {
+      Columns: [
+        { Name: 'order_id', Type: 'bigint', ...(comment ? { Comment: comment } : {}) },
+        { Name: 'placed_at', Type: 'timestamp' },
+      ],
+    },
+  });
+
+  it('keeps a row and the places for every table of a pass, described or not', async () => {
+    const h = harness();
+    h.glue.getTable.mockResolvedValue(twoColumns('The order.'));
+    h.dataZone.getAsset.mockResolvedValue(asset('a'));
+
+    const { passed } = await h.service.pass(pass('preview', [listing('a')]));
+
+    expect(passed[0]?.row).toEqual({
+      database: 'sales',
+      table: 'orders',
+      columns: 2,
+      described: 1,
+      tableDescribed: false,
+      conflicts: 0,
+      pending: 1,
+      failed: 0,
+      places: 2,
+    });
+    expect(passed[0]?.places).toEqual({
+      database: 'sales',
+      table: 'orders',
+      assets: [{ assetId: 'a', label: 'orders (a)' }],
+    });
+  });
+
+  it('counts a field in conflict as described, and as waiting', async () => {
+    const h = harness();
+    h.glue.getTable.mockResolvedValue(twoColumns('Glue says.'));
+    h.dataZone.getAsset.mockResolvedValue(asset('a', 'SMUS says.'));
+
+    const synced = await h.service.syncOne(places, 'preview');
+
+    expect(synced.row).toMatchObject({ described: 1, conflicts: 1, pending: 0 });
+    expect(synced.shown[GLUE_SIDE]?.order_id).toEqual({ description: 'Glue says.' });
+    expect(h.glue.updateTable).not.toHaveBeenCalled();
+  });
+
+  it('syncs one table now from its kept places, with nothing left waiting', async () => {
+    const h = harness();
+    h.glue.getTable.mockResolvedValue(twoColumns('The order.'));
+    h.dataZone.getAsset.mockResolvedValue(asset('a'));
+
+    const synced = await h.service.syncOne(places, 'run');
+
+    expect(h.dataZone.reviseAsset).toHaveBeenCalledTimes(1);
+    expect(synced.row).toMatchObject({ described: 1, pending: 0, conflicts: 0 });
+    expect(synced.record.text.order_id?.description?.value).toBe('The order.');
+  });
+
+  it('lets the winning kind settle a conflict when a rule is set', async () => {
+    const h = harness();
+    const ruled = new MetadataSyncService(
+      h.glue,
+      h.dataZone,
+      h.records,
+      'dzd_1',
+      () => new Date('2026-01-02T00:00:00.000Z'),
+      'smus'
+    );
+    h.glue.getTable.mockResolvedValue(twoColumns('Glue says.'));
+    h.dataZone.getAsset.mockResolvedValue(asset('a', 'SMUS says.'));
+
+    const synced = await ruled.syncOne(places, 'run');
+
+    expect(synced.result.conflicts).toEqual([]);
+    expect(synced.result.adoptions[0]).toMatchObject({
+      value: 'SMUS says.',
+      lost: { [GLUE_SIDE]: 'Glue says.' },
+    });
+    expect(h.glue.updateTable).toHaveBeenCalledTimes(1);
+  });
+
+  it('says the table is not in Glue', async () => {
+    const h = harness();
+    h.glue.getTable.mockResolvedValue(null);
+    h.dataZone.getAsset.mockResolvedValue(asset('a', 'SMUS says.'));
+
+    const synced = await h.service.syncOne(places, 'preview');
+
+    expect(synced.row).toMatchObject({ noGlue: true, columns: 1, described: 1 });
+  });
+});

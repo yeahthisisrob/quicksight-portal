@@ -48,6 +48,8 @@ export interface RecordChange {
   value: string;
   replaced?: string;
   by?: string;
+  /** The survivorship rule picked it over another place's text. */
+  rule?: true;
 }
 
 /**
@@ -71,6 +73,8 @@ export interface Adoption {
   value: string;
   from: SideId;
   replaced?: string;
+  /** What the places that lost said, when the survivorship rule picked this over them. */
+  lost?: Record<SideId, string>;
 }
 
 /** A field two places disagree on since the last sync; nothing is written until a person picks. */
@@ -115,6 +119,68 @@ export interface TableResult {
 }
 
 export type SyncMode = 'preview' | 'run';
+
+/**
+ * One table as the last pass found it, for the list a steward works from:
+ * how much of it is described, and what is waiting. Small enough to send
+ * every table in scope to the browser at once.
+ */
+export interface CatalogueRow {
+  database: string;
+  table: string;
+  projectId?: string;
+  /** Columns the table has in Glue, or that anything is kept for when Glue has no such table. */
+  columns: number;
+  /** Of those, the columns with a description in at least one place. */
+  described: number;
+  /** The table itself has a description. */
+  tableDescribed: boolean;
+  /** Fields waiting for a person to pick. */
+  conflicts: number;
+  /** Fields a place does not show yet: to write, or that failed to write. */
+  pending: number;
+  /** Places that could not be read or written. */
+  failed: number;
+  /** Places the text lives: the Glue table and each asset. */
+  places: number;
+  /** The table is not in Glue. */
+  noGlue?: true;
+}
+
+/** Every table of the last pass, and when it was read. */
+export interface Catalogue {
+  version: 1;
+  builtAt: string;
+  mode: SyncMode;
+  tables: CatalogueRow[];
+}
+
+/** An asset that is one more place a table's text goes. */
+interface PlaceAsset {
+  assetId: string;
+  label: string;
+  /** Set for a view's asset: only these columns exist there. */
+  columns?: string[];
+}
+
+/** One table and the places its text lives, as a pass resolved them. */
+export interface TablePlaces {
+  catalog?: string;
+  database: string;
+  table: string;
+  projectId?: string;
+  assets: PlaceAsset[];
+}
+
+/** One past pass, in a line. */
+export interface RunSummary {
+  jobId?: string;
+  mode: SyncMode;
+  startedAt: string;
+  finishedAt: string;
+  startedBy?: string;
+  totals: SyncReport['totals'];
+}
 
 /** One database of a project in a pass: how many of its tables there were, and how they came out. */
 export interface DatabaseGroup {

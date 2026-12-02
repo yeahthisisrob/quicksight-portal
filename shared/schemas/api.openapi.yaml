@@ -2172,6 +2172,114 @@ paths:
         '401':
           $ref: '#/components/responses/Unauthorized'
 
+  /api/metadata-sync/tables:
+    get:
+      operationId: getMetadataSyncTables
+      tags: [Metadata sync]
+      summary: Every table the sync covers, as the last pass found it
+      description: >
+        One row per table of the last preview or run: how many of its
+        columns are described in at least one place, and what is waiting -
+        fields two places disagree on, fields a place does not show yet,
+        places that failed. The list a steward works from. Empty, with
+        `builtAt` null, until a pass has run.
+      responses:
+        '200':
+          description: The tables
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [success, data]
+                properties:
+                  success:
+                    type: boolean
+                  data:
+                    $ref: '#/components/schemas/MetadataSyncCatalogue'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+
+  /api/metadata-sync/table:
+    get:
+      operationId: getMetadataSyncTable
+      tags: [Metadata sync]
+      summary: One synced table, read now
+      description: >
+        Reads the Glue table and each of its assets now and says, per
+        field, what the portal keeps and where it came from, what each
+        place shows, what waits for a person, and the table's history.
+        Writes nothing. The table must have been in the last pass.
+      parameters:
+        - name: database
+          in: query
+          required: true
+          schema:
+            type: string
+        - name: table
+          in: query
+          required: true
+          schema:
+            type: string
+      responses:
+        '200':
+          description: The table
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [success, data]
+                properties:
+                  success:
+                    type: boolean
+                  data:
+                    $ref: '#/components/schemas/MetadataSyncTableDetail'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+
+  /api/metadata-sync/table/sync:
+    post:
+      operationId: postMetadataSyncTableSync
+      tags: [Metadata sync]
+      summary: Sync one table now
+      description: >
+        Syncs one table without waiting for the next pass: adopts its
+        edits and writes what each place is missing, a settled conflict's
+        pick among them. Refused when the stack was deployed without the
+        sync's write access.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [database, table]
+              properties:
+                database:
+                  type: string
+                table:
+                  type: string
+      responses:
+        '200':
+          description: The table as it stands after the sync
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [success, data]
+                properties:
+                  success:
+                    type: boolean
+                  data:
+                    $ref: '#/components/schemas/MetadataSyncTableDetail'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+
   /api/metadata-sync/sync:
     post:
       operationId: postMetadataSync
@@ -13827,6 +13935,214 @@ components:
         replaced:
           type: string
           description: The text the portal kept before.
+        lost:
+          type: object
+          description: What the places that lost said, when the survivorship rule picked this over them.
+          additionalProperties:
+            type: string
+
+    MetadataSyncSurvivorship:
+      type: string
+      enum: [steward, smus, glue]
+      description: Who settles a field two places disagree on - a person, or the kind of place that always wins.
+
+    MetadataSyncCatalogueRow:
+      type: object
+      required:
+        [database, table, columns, described, tableDescribed, conflicts, pending, failed, places]
+      properties:
+        database:
+          type: string
+        table:
+          type: string
+        projectId:
+          type: string
+        columns:
+          type: integer
+          description: Columns the table has in Glue.
+        described:
+          type: integer
+          description: Of those, the columns with a description in at least one place.
+        tableDescribed:
+          type: boolean
+        conflicts:
+          type: integer
+          description: Fields waiting for a person to pick.
+        pending:
+          type: integer
+          description: Fields a place does not show yet - to write, or that failed to write.
+        failed:
+          type: integer
+          description: Places that could not be read or written.
+        places:
+          type: integer
+          description: Places the text lives - the Glue table and each asset.
+        noGlue:
+          type: boolean
+          description: The table is not in Glue.
+
+    MetadataSyncCatalogue:
+      type: object
+      required: [builtAt, mode, survivorship, writes, projects, tables]
+      properties:
+        builtAt:
+          type: string
+          format: date-time
+          nullable: true
+          description: When the pass that read these finished; null before any pass.
+        mode:
+          type: string
+          nullable: true
+          enum: [preview, run, null]
+        survivorship:
+          $ref: '#/components/schemas/MetadataSyncSurvivorship'
+        writes:
+          type: boolean
+          description: The stack was deployed with the sync's write access, so one table can be synced now.
+        projects:
+          type: array
+          description: The projects the tables belong to, by name.
+          items:
+            $ref: '#/components/schemas/MetadataSyncProjectRef'
+        tables:
+          type: array
+          items:
+            $ref: '#/components/schemas/MetadataSyncCatalogueRow'
+
+    MetadataSyncKeptText:
+      type: object
+      required: [value, from, at]
+      properties:
+        value:
+          type: string
+        from:
+          type: string
+          enum: [glue, smus, resolved]
+          description: Where it was first written; `resolved` when a person picked it.
+        at:
+          type: string
+          format: date-time
+        by:
+          type: string
+
+    MetadataSyncTableField:
+      type: object
+      description: One column, or the table itself (`#table`) - what is kept and what each place shows.
+      required: [key, shown]
+      properties:
+        key:
+          type: string
+        description:
+          $ref: '#/components/schemas/MetadataSyncKeptText'
+        businessName:
+          $ref: '#/components/schemas/MetadataSyncKeptText'
+        shown:
+          type: object
+          required: [description, businessName]
+          properties:
+            description:
+              type: object
+              description: By place (`glue`, `smus:<asset id>`); a place showing nothing is absent.
+              additionalProperties:
+                type: string
+            businessName:
+              type: object
+              additionalProperties:
+                type: string
+
+    MetadataSyncRecordChange:
+      type: object
+      required: [at, key, field, from, value]
+      properties:
+        at:
+          type: string
+          format: date-time
+        key:
+          type: string
+        field:
+          $ref: '#/components/schemas/MetadataSyncField'
+        from:
+          type: string
+          enum: [glue, smus, resolved]
+        value:
+          type: string
+        replaced:
+          type: string
+        by:
+          type: string
+        rule:
+          type: boolean
+          description: The survivorship rule picked it over another place's text.
+
+    MetadataSyncTableDetail:
+      type: object
+      required: [row, result, places, fields, history, writes]
+      properties:
+        row:
+          $ref: '#/components/schemas/MetadataSyncCatalogueRow'
+        result:
+          $ref: '#/components/schemas/MetadataSyncTableResult'
+        places:
+          type: array
+          items:
+            type: object
+            required: [side, kind, label]
+            properties:
+              side:
+                type: string
+              kind:
+                $ref: '#/components/schemas/MetadataSyncSideKind'
+              label:
+                type: string
+        fields:
+          type: array
+          items:
+            $ref: '#/components/schemas/MetadataSyncTableField'
+        history:
+          type: array
+          description: The table's last changes, newest first.
+          items:
+            $ref: '#/components/schemas/MetadataSyncRecordChange'
+        writes:
+          type: boolean
+          description: The stack was deployed with the sync's write access.
+
+    MetadataSyncRunSummary:
+      type: object
+      required: [mode, startedAt, finishedAt, totals]
+      properties:
+        jobId:
+          type: string
+        mode:
+          $ref: '#/components/schemas/MetadataSyncMode'
+        startedAt:
+          type: string
+          format: date-time
+        finishedAt:
+          type: string
+          format: date-time
+        startedBy:
+          type: string
+        totals:
+          $ref: '#/components/schemas/MetadataSyncTotals'
+
+    MetadataSyncTotals:
+      type: object
+      required: [tables, adoptions, conflicts, writes, failed]
+      properties:
+        tables:
+          type: integer
+          description: Every table in scope, whether or not anything changed.
+        adoptions:
+          type: integer
+        conflicts:
+          type: integer
+        writes:
+          type: integer
+          description: Fields written, or to write in a preview.
+        failed:
+          type: integer
+          description: Places that could not be read or written.
 
     MetadataSyncConflict:
       type: object
@@ -13964,22 +14280,7 @@ components:
           format: date-time
           description: When the SMUS snapshot the pass read was taken.
         totals:
-          type: object
-          required: [tables, adoptions, conflicts, writes, failed]
-          properties:
-            tables:
-              type: integer
-              description: Every table in scope, whether or not anything changed.
-            adoptions:
-              type: integer
-            conflicts:
-              type: integer
-            writes:
-              type: integer
-              description: Fields written, or to write in a preview.
-            failed:
-              type: integer
-              description: Places that could not be read or written.
+          $ref: '#/components/schemas/MetadataSyncTotals'
         problems:
           type: array
           description: What could not be read while finding the tables in scope, in words.
@@ -14012,8 +14313,17 @@ components:
           description: Projects whose own assets are synced beside the published listings.
           items:
             type: string
+        includeListings:
+          type: boolean
+        survivorship:
+          $ref: '#/components/schemas/MetadataSyncSurvivorship'
         scope:
           $ref: '#/components/schemas/MetadataSyncScope'
+        runs:
+          type: array
+          description: Past previews and runs, newest first, each in a line.
+          items:
+            $ref: '#/components/schemas/MetadataSyncRunSummary'
         lastPreview:
           type: object
           nullable: true
@@ -14056,6 +14366,10 @@ components:
           items:
             $ref: '#/components/schemas/MetadataSyncProjectRef'
         listingsFrom:
+          $ref: '#/components/schemas/SettingSource'
+        survivorship:
+          $ref: '#/components/schemas/MetadataSyncSurvivorship'
+        survivorshipFrom:
           $ref: '#/components/schemas/SettingSource'
 
     MetadataSyncDatabaseAccess:
