@@ -22,7 +22,13 @@ import { useMemo, useState } from 'react';
 import { Link as RouterLink } from 'react-router-dom';
 
 import { getApiErrorMessage } from '@/shared/api';
-import { EmptyState, FilterGrid, type FilterKind, StatStrip } from '@/shared/design-system';
+import {
+  EmptyState,
+  type FilterFacet,
+  FilterGrid,
+  type FilterKind,
+  StatStrip,
+} from '@/shared/design-system';
 
 import {
   catalogueTotals,
@@ -69,6 +75,11 @@ const KINDS: FilterKind<TableKind>[] = [
     label: 'Described',
     icon: <CheckCircleOutlined fontSize="inherit" color="success" />,
   },
+];
+
+const FACETS: FilterFacet<TableRow>[] = [
+  { id: 'project', label: 'Projects', valueOf: (row) => row.project || 'No project' },
+  { id: 'database', label: 'Databases', valueOf: (row) => row.database },
 ];
 
 const plural = (n: number, word: string) => `${n.toLocaleString()} ${word}${n === 1 ? '' : 's'}`;
@@ -238,8 +249,9 @@ export function DescriptionsView() {
         columns={COLUMNS}
         kinds={KINDS}
         kindOf={(row) => row.kind}
+        facets={FACETS}
         matches={tableMatches}
-        placeholder="Filter by table, database or project"
+        placeholder="Find a table"
         noun="table"
         ariaLabel="Every table the sync covers"
         height={GRID_HEIGHT}
