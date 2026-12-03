@@ -1,5 +1,12 @@
 # Changelog
 
+## [2.59.0](https://github.com/yeahthisisrob/quicksight-portal/compare/v2.58.0...v2.59.0) (2026-12-03)
+
+
+### Features
+
+* **data-catalog:** one Explore view across tables, columns, SMUS assets and descriptions ([#392](https://github.com/yeahthisisrob/quicksight-portal/issues/392)) ([f62dd5e](https://github.com/yeahthisisrob/quicksight-portal/commit/f62dd5e975e64e69b1dfe78c85770d23e247c246))
+
 ## [2.58.0](https://github.com/yeahthisisrob/quicksight-portal/compare/v2.57.0...v2.58.0) (2026-12-02)
 
 
