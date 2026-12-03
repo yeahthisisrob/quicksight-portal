@@ -78,7 +78,12 @@ interface MetadataSyncMessage {
   jobType: 'metadata-sync';
   accountId: string;
   userId?: string;
-  options?: { mode?: 'preview' | 'run'; startedBy?: string };
+  options?: {
+    mode?: 'preview' | 'run';
+    startedBy?: string;
+    /** The kept list of tables to pass, when only those. */
+    pickedId?: string;
+  };
   /** Set on the message the worker queues to go on with a pass it paused. */
   continuation?: boolean;
   continuationCount?: number;
@@ -531,7 +536,8 @@ async function processMetadataSyncJob(
       {
         deadlineAt: computeInvocationDeadline(context),
         continuation: message.continuation === true,
-      }
+      },
+      message.options?.pickedId
     );
     if (!complete) {
       await requeueContinuation(jobId, message);

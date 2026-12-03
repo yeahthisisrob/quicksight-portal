@@ -1,11 +1,13 @@
 import type { APIGatewayProxyEvent } from 'aws-lambda';
-import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 const config = { enabled: true, turnedOn: true, smusConfigured: true };
 const store = {
   getReport: vi.fn(),
   getRecord: vi.fn(),
   putRecord: vi.fn(),
+  putPicked: vi.fn(),
+  getColumns: vi.fn(),
 };
 const createJob = vi.fn();
 const getActiveJobs = vi.fn();
@@ -33,10 +35,13 @@ vi.mock('../../services/MetadataSyncStore', () => ({
     public getReport = store.getReport;
     public getRecord = store.getRecord;
     public putRecord = store.putRecord;
+    public putPicked = store.putPicked;
+    public getColumns = store.getColumns;
   },
 }));
 
 import {
+  getMetadataSyncColumns,
   getMetadataSyncStatus,
   resolveMetadataConflict,
   startMetadataSync,
@@ -100,6 +105,60 @@ describe('MetadataSyncHandler', () => {
     expect(result.statusCode).toBe(200);
     expect(data(result).data.jobId).toBe('metadata-sync-0');
     expect(createJob).not.toHaveBeenCalled();
+  });
+
+  describe('a pass of picked tables', () => {
+    const tables = [{ database: 'sales', table: 'orders' }];
+    afterEach(() => {
+      delete process.env.METADATA_SYNC_WRITES;
+    });
+
+    it('queues a preview of only those tables', async () => {
+      const result = await startMetadataSync(event({ tables }));
+      expect(result.statusCode).toBe(202);
+      // The list is kept beside the job, and the job carries only where.
+      const options = createJob.mock.calls[0]?.[0].options;
+      expect(options).toMatchObject({ mode: 'preview', pickedId: expect.any(String) });
+      expect(store.putPicked).toHaveBeenCalledWith(options.pickedId, tables);
+      expect(data(result).data.message).toContain('1 picked table');
+    });
+
+    it('refuses a run where writing is not deployed, and queues it where it is', async () => {
+      const refused = await startMetadataSync(event({ mode: 'run', tables }));
+      expect(refused.statusCode).toBe(400);
+      expect(refused.body).toContain('not deployed');
+
+      process.env.METADATA_SYNC_WRITES = 'true';
+      const queued = await startMetadataSync(event({ mode: 'run', tables }));
+      expect(queued.statusCode).toBe(202);
+    });
+
+    it('refuses a list that is empty, malformed or too long', async () => {
+      for (const bad of [[], [{ database: 'sales' }], Array(10_001).fill(tables[0])]) {
+        const result = await startMetadataSync(event({ tables: bad }));
+        expect(result.statusCode).toBe(400);
+      }
+      expect(createJob).not.toHaveBeenCalled();
+    });
+
+    it('answers the columns of the tables asked for, and nothing while turned off', async () => {
+      const columns = [{ database: 'sales', table: 'orders', columns: { order_id: 'step' } }];
+      store.getColumns.mockResolvedValue(columns);
+      const found = await getMetadataSyncColumns(event({ tables }));
+      expect(data(found).data).toEqual({ tables: columns });
+      expect(store.getColumns).toHaveBeenCalledWith(tables);
+
+      Object.assign(config, { enabled: false, turnedOn: false });
+      const off = await getMetadataSyncColumns(event({ tables }));
+      expect(data(off).data).toEqual({ tables: [] });
+    });
+
+    it('does not hand back another pass as if it were this one', async () => {
+      getActiveJobs.mockResolvedValue([{ jobId: 'metadata-sync-0', status: 'processing' }]);
+      const result = await startMetadataSync(event({ tables }));
+      expect(result.statusCode).toBe(400);
+      expect(result.body).toContain('already running');
+    });
   });
 
   it('settles a conflict into the table record, with what each place showed as its baseline', async () => {

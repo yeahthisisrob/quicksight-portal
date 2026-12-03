@@ -1,19 +1,17 @@
 /**
- * TableDetail - one synced table, read now, in a side panel: what waits for
- * a person, then every field place by place with what does not match
- * marked, then the table's history. The
- * text is written where it lives, in Glue or SageMaker Unified Studio; here
- * a steward settles what the sync could not and syncs the table at once.
+ * TableDescriptions - one synced table, read now: what waits for a person,
+ * then every field place by place with what does not match marked, then the
+ * table's history. The text is written where it lives, in Glue or SageMaker
+ * Unified Studio; here a steward settles what the sync could not and syncs
+ * the table at once. It is drawn inside whatever opens the table.
  */
-import { Close, Sync } from '@mui/icons-material';
+import { Sync } from '@mui/icons-material';
 import {
   Alert,
   Box,
   Button,
   Chip,
   Divider,
-  Drawer,
-  IconButton,
   LinearProgress,
   Stack,
   Tooltip,
@@ -29,7 +27,6 @@ import { useTableDetail } from '../model/useDescriptions';
 import { CompareTable } from './CompareTable';
 import { ConflictRow } from './ConflictRow';
 
-const DRAWER_WIDTH = { xs: '100vw', md: 'min(1100px, 92vw)' };
 const HISTORY_SHOWN = 20;
 
 const ago = (at: string) => formatDistanceToNow(new Date(at), { addSuffix: true });
@@ -45,7 +42,8 @@ function Section({ title, children }: { title: string; children: React.ReactNode
   );
 }
 
-function Body({ database, table }: { database: string; table: string }) {
+/** One synced table, read now: what waits for a person, each field place by place, its history. */
+export function TableDescriptions({ database, table }: { database: string; table: string }) {
   const { detail, sync, pick } = useTableDetail(database, table);
   const data = detail.data;
   if (detail.isLoading) {
@@ -184,46 +182,5 @@ function Body({ database, table }: { database: string; table: string }) {
         </Section>
       )}
     </Stack>
-  );
-}
-
-export function TableDetail({
-  open,
-  onClose,
-}: {
-  /** The table to show; the panel is closed when absent. */
-  open: { database: string; table: string } | null;
-  onClose: () => void;
-}) {
-  return (
-    <Drawer
-      anchor="right"
-      open={open !== null}
-      onClose={onClose}
-      slotProps={{ paper: { sx: { width: DRAWER_WIDTH, p: 2.5 } } }}
-    >
-      {open && (
-        <Stack spacing={2}>
-          <Stack direction="row" spacing={1} sx={{ alignItems: 'flex-start' }}>
-            <Box sx={{ flex: 1, minWidth: 0 }}>
-              <Typography variant="h3" sx={{ overflowWrap: 'anywhere' }}>
-                {open.table}
-              </Typography>
-              <Typography variant="body2" color="text.secondary">
-                {open.database}
-              </Typography>
-            </Box>
-            <IconButton onClick={onClose} aria-label="Close">
-              <Close />
-            </IconButton>
-          </Stack>
-          <Body
-            key={`${open.database}.${open.table}`}
-            database={open.database}
-            table={open.table}
-          />
-        </Stack>
-      )}
-    </Drawer>
   );
 }

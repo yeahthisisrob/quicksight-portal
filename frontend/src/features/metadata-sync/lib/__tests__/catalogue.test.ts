@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest';
 
 import type { MetadataSyncCatalogueRow } from '@/shared/api/modules/metadataSync';
 
-import { catalogueTotals, kindOfTable, percent, tableMatches, tableRows } from '../catalogue';
+import { changedWithin, kindOfTable, tableRows } from '../catalogue';
 
 const row = (over: Partial<MetadataSyncCatalogueRow> = {}): MetadataSyncCatalogueRow => ({
   database: 'sales',
@@ -52,36 +52,17 @@ describe('tableRows', () => {
     expect(rows.map((r) => r.table)).toEqual(['disputed', 'empty', 'quarter', 'half', 'done']);
     expect(rows[0]).toMatchObject({ name: 'sales.disputed', project: 'Sales producers' });
   });
-
-  it('matches by table, database or project', () => {
-    const [found] = tableRows(catalogue([row({ projectId: 'p1' })]));
-    expect(found && tableMatches(found, 'sales.ord')).toBe(true);
-    expect(found && tableMatches(found, 'producers')).toBe(true);
-    expect(found && tableMatches(found, 'finance')).toBe(false);
-  });
 });
 
-describe('catalogueTotals', () => {
-  it('adds up the columns, what is described and what waits', () => {
-    const totals = catalogueTotals(
-      tableRows(
-        catalogue([
-          row({ conflicts: 2 }),
-          row({ table: 'b', described: 1, pending: 3 }),
-          row({ table: 'c', described: 0, tableDescribed: false }),
-        ])
-      )
-    );
-    expect(totals).toEqual({
-      tables: 3,
-      columns: 12,
-      described: 5,
-      conflicts: 2,
-      conflictTables: 1,
-      pending: 3,
-      bare: 1,
-    });
-    expect(percent(totals.described, totals.columns)).toBe('42%');
-    expect(percent(0, 0)).toBe('—');
+describe('changedWithin', () => {
+  const now = Date.parse('2026-01-10T00:00:00.000Z');
+  const hours = (n: number) => now - n * 3_600_000;
+
+  it('puts a change in every span it is inside, so a day-old one is in the week too', () => {
+    expect(changedWithin(hours(2), now)).toEqual(['Last 24 hours', 'Last 7 days', 'Last 30 days']);
+    expect(changedWithin(hours(72), now)).toEqual(['Last 7 days', 'Last 30 days']);
+    expect(changedWithin(hours(24 * 20), now)).toEqual(['Last 30 days']);
+    expect(changedWithin(hours(24 * 90), now)).toEqual(['Earlier']);
+    expect(changedWithin(0, now)).toEqual(['Never']);
   });
 });

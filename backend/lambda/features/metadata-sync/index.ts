@@ -1,6 +1,7 @@
 import type { RouteHandler } from '../../api/types';
 import {
   getMetadataSyncAccess,
+  getMetadataSyncColumns,
   getMetadataSyncStatus,
   getMetadataSyncTable,
   getMetadataSyncTables,
@@ -24,6 +25,11 @@ export const metadataSyncRoutes: RouteHandler[] = [
     path: '/metadata-sync/tables',
     method: 'GET',
     handler: getMetadataSyncTables,
+  },
+  {
+    path: '/metadata-sync/columns',
+    method: 'POST',
+    handler: getMetadataSyncColumns,
   },
   {
     path: '/metadata-sync/table',

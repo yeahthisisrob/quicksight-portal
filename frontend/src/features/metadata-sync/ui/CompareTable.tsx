@@ -3,7 +3,8 @@
  * per place it lives (Glue, each SageMaker Unified Studio asset), and what
  * the portal keeps. A cell that shows something else is marked and set
  * against the kept text word for word; a cell with nothing is marked too.
- * By default only the fields the places do not agree on are listed.
+ * By default only the fields the places do not agree on are listed, what
+ * needs a look first; they can be put by what changed last instead.
  */
 import {
   Box,
@@ -21,7 +22,7 @@ import { formatDistanceToNow } from 'date-fns';
 import { useMemo, useState } from 'react';
 
 import type { MetadataSyncTableDetail } from '@/shared/api/modules/metadataSync';
-import { pal, StatusIndicator, tint } from '@/shared/design-system';
+import { pal, SegmentedControl, StatusIndicator, tint } from '@/shared/design-system';
 
 import { placeName } from '../lib/changes';
 import {
@@ -31,6 +32,8 @@ import {
   type CompareLine,
   compareLines,
   compareSummary,
+  type LineOrder,
+  orderLines,
 } from '../lib/compare';
 import { TABLE_KEY } from '../lib/scope';
 
@@ -60,7 +63,6 @@ function Differing({ text, against }: { text: string; against?: string }) {
     <>
       {words(text).map((word, i) =>
         bare(word) && !known.has(bare(word)) ? (
-          // biome-ignore lint/suspicious/noArrayIndexKey: words repeat; their place is their identity
           <Box
             key={i}
             component="mark"
@@ -118,7 +120,10 @@ export function CompareTable({ detail }: { detail: MetadataSyncTableDetail }) {
   const summary = useMemo(() => compareSummary(lines), [lines]);
   const off = summary.lines - summary.agree;
   const [all, setAll] = useState(false);
-  const shown = all || off === 0 ? lines : lines.filter((l) => !l.agrees);
+  const [order, setOrder] = useState<LineOrder>('attention');
+  // Sorted by change, every field is listed: what changed last is as often one that now agrees.
+  const everything = all || off === 0 || order === 'recent';
+  const shown = orderLines(everything ? lines : lines.filter((l) => !l.agrees), order);
   const parts = [
     summary.different > 0 ? `${summary.different} say different things` : '',
     summary.missing > 0 ? `${summary.missing} missing in one place` : '',
@@ -138,7 +143,18 @@ export function CompareTable({ detail }: { detail: MetadataSyncTableDetail }) {
           </Typography>
         )}
         <Box sx={{ flex: 1 }} />
-        {off > 0 && (
+        <SegmentedControl<LineOrder>
+          size="small"
+          ariaLabel="Order of the fields"
+          value={order}
+          onChange={setOrder}
+          options={[
+            { value: 'attention', label: 'Needs a look first' },
+            { value: 'recent', label: 'Last changed first' },
+            { value: 'table', label: 'Table order' },
+          ]}
+        />
+        {off > 0 && order !== 'recent' && (
           <FormControlLabel
             control={<Switch size="small" checked={all} onChange={(_, on) => setAll(on)} />}
             label={<Typography variant="body2">Show the {summary.agree} that agree</Typography>}

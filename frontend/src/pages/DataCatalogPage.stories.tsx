@@ -6,13 +6,14 @@ import {
 } from '@/features/author/ui/__stories__/fixtures';
 import { KEYS } from '@/features/data-catalog/ui/__stories__/fieldCatalog';
 import { catalogRoutes } from '@/features/data-catalog/ui/__stories__/routes';
+import { CATALOGUE, descriptionsRoutes } from '@/features/metadata-sync/ui/__stories__/fixtures';
 
 import { AppShell } from '../../.storybook/mocks/AppShell';
 import DataCatalogPage from './DataCatalogPage';
 
 /**
- * The catalog in the app shell, API stubbed. Field-first: calculated fields
- * open by default, columns and the per-project SMUS assets as tabs.
+ * The catalog in the app shell, API stubbed. The explorer opens by default;
+ * calculated fields and the per-project SMUS assets are the other sections.
  */
 const meta: Meta<typeof DataCatalogPage> = {
   title: 'Pages/Data Catalog',
@@ -26,8 +27,23 @@ const meta: Meta<typeof DataCatalogPage> = {
 export default meta;
 type Story = StoryObj<typeof meta>;
 
+export const Explore: Story = {
+  name: 'Explore (default tab)',
+  parameters: { router: { initialEntries: ['/data-catalog'] } },
+  render: () => (
+    <AppShell path="data-catalog" routes={catalogRoutes(descriptionsRoutes(CATALOGUE))}>
+      <DataCatalogPage />
+    </AppShell>
+  ),
+};
+
 export const CalculatedFields: Story = {
-  name: 'Calculated fields (default tab)',
+  name: 'Calculated fields',
+  parameters: {
+    router: {
+      initialEntries: ['/data-catalog?project=proj-analytics-prod&tab=calculated-fields'],
+    },
+  },
   render: () => (
     <AppShell path="data-catalog" routes={catalogRoutes()}>
       <DataCatalogPage />
@@ -66,7 +82,7 @@ export const SmusAssets: Story = {
 };
 
 export const NotConfigured: Story = {
-  name: 'Gated: SMUS not configured',
+  name: 'Without SMUS: what QuickSight has',
   parameters: { router: { initialEntries: ['/data-catalog'] } },
   render: () => (
     <AppShell
@@ -98,7 +114,7 @@ export const NotConfigured: Story = {
 };
 
 export const NoProjectsSelected: Story = {
-  name: 'Gated: no projects selected',
+  name: 'SMUS connected, no projects selected',
   parameters: { router: { initialEntries: ['/data-catalog'] } },
   render: () => (
     <AppShell path="data-catalog" routes={catalogRoutes([SMUS_SETTINGS_NO_PROJECTS])}>

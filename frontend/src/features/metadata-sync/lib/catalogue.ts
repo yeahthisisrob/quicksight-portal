@@ -1,7 +1,8 @@
 /**
- * The steward's list: every table the sync covers as the last pass found
- * it, sorted so what needs a person comes first and the least described
- * next. Each table is one kind, the most pressing thing true of it.
+ * Every table the sync covers as the last pass found it, sorted so what
+ * needs a person comes first and the least described next. Each table is
+ * one kind, the most pressing thing true of it. The catalog explorer lists
+ * them, joined to what else the portal knows of each.
  */
 import type {
   MetadataSyncCatalogue,
@@ -29,6 +30,23 @@ export interface TableRow extends MetadataSyncCatalogueRow {
   kind: TableKind;
   /** Described columns over all columns, 0 to 1; 1 for a table with none that has its own text. */
   coverage: number;
+  /** When its text last changed, in milliseconds; 0 when it never has. */
+  changedAt: number;
+}
+
+const DAY_MS = 86_400_000;
+const WEEK_DAYS = 7;
+const MONTH_DAYS = 30;
+const NEVER = 'Never';
+/** The spans a change falls in, newest first: the order they are offered in. */
+export const CHANGED_SPANS = ['Last 24 hours', 'Last 7 days', 'Last 30 days', 'Earlier', NEVER];
+
+/** Every span a change at `at` is inside: one a day old is in the week and the month too. */
+export function changedWithin(at: number, now: number): string[] {
+  if (at === 0) return [NEVER];
+  const days = (now - at) / DAY_MS;
+  if (days > MONTH_DAYS) return ['Earlier'];
+  return CHANGED_SPANS.slice(days <= 1 ? 0 : days <= WEEK_DAYS ? 1 : 2, 3);
 }
 
 export function kindOfTable(row: MetadataSyncCatalogueRow): TableKind {
@@ -52,6 +70,7 @@ export function tableRows(catalogue: MetadataSyncCatalogue): TableRow[] {
       project: row.projectId ? (names.get(row.projectId) ?? row.projectId) : '',
       kind: kindOfTable(row),
       coverage: coverageOf(row),
+      changedAt: row.lastChange ? Date.parse(row.lastChange.at) : 0,
     }))
     .sort(
       (a, b) =>
@@ -60,37 +79,6 @@ export function tableRows(catalogue: MetadataSyncCatalogue): TableRow[] {
         a.name.localeCompare(b.name)
     );
 }
-
-/** `needle` comes trimmed and lower-cased: matches the table, its database or its project. */
-export const tableMatches = (row: TableRow, needle: string) =>
-  row.name.toLowerCase().includes(needle) || row.project.toLowerCase().includes(needle);
-
-export interface CatalogueTotals {
-  tables: number;
-  columns: number;
-  described: number;
-  /** Fields waiting for a person, and the tables they are in. */
-  conflicts: number;
-  conflictTables: number;
-  pending: number;
-  bare: number;
-}
-
-export function catalogueTotals(rows: readonly TableRow[]): CatalogueTotals {
-  const sum = (pick: (row: TableRow) => number) => rows.reduce((n, row) => n + pick(row), 0);
-  return {
-    tables: rows.length,
-    columns: sum((r) => r.columns),
-    described: sum((r) => r.described),
-    conflicts: sum((r) => r.conflicts),
-    conflictTables: rows.filter((r) => r.conflicts > 0).length,
-    pending: sum((r) => r.pending),
-    bare: rows.filter((r) => r.kind === 'bare').length,
-  };
-}
-
-export const percent = (part: number, whole: number) =>
-  whole === 0 ? '—' : `${Math.round((part / whole) * 100)}%`;
 
 /** The survivorship rule in words. */
 export const SURVIVORSHIP_LABEL: Record<MetadataSyncSurvivorship, string> = {

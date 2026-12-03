@@ -7,7 +7,14 @@
  * A picked project with no table assets is kept, with none: it is the one
  * that most needs saying (the role is usually not a member of it).
  */
-import type { CatalogueRow, DatabaseGroup, ProjectGroup, TablePlaces, TableResult } from '../types';
+import type {
+  CatalogueRow,
+  ColumnState,
+  DatabaseGroup,
+  ProjectGroup,
+  TablePlaces,
+  TableResult,
+} from '../types';
 import { TABLE_KEY } from '../types';
 
 /** A project the scope was built from. */
@@ -27,6 +34,8 @@ export interface PassTable {
   row?: CatalogueRow;
   /** The places its text lives, so one table can be synced again without finding them. */
   places?: TablePlaces;
+  /** Each of its columns by the state of its description. */
+  columns?: Record<string, ColumnState>;
 }
 
 const UNKNOWN = 'Owner not known';
