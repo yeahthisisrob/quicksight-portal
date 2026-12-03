@@ -1,6 +1,6 @@
 {
   "name": "quicksight-assets-portal",
-  "version": "2.58.0",
+  "version": "2.59.0",
   "private": true,
   "scripts": {
     "dev": "just dev",
