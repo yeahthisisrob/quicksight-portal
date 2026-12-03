@@ -1,3 +1,5 @@
+import { randomUUID } from 'node:crypto';
+
 import type { APIGatewayProxyEvent, APIGatewayProxyResult } from 'aws-lambda';
 
 import { DataZoneAdapter } from '../../../adapters/aws/DataZoneAdapter';
@@ -18,19 +20,13 @@ import { settingsStore } from '../../../shared/services/settings/SettingsStore';
 import { SmusService } from '../../../shared/services/smus/SmusService';
 import { createResponse, errorResponse, successResponse } from '../../../shared/utils/cors';
 import { logger } from '../../../shared/utils/logger';
-import { emptyRecord, resolveConflict, shownAs } from '../lib/merge';
+import { placeState } from '../lib/columnStates';
+import { emptyRecord, resolveConflict } from '../lib/merge';
 import { checkAccess } from '../services/accessCheck';
 import { MetadataSyncService, type TableSync } from '../services/MetadataSyncService';
 import { MetadataSyncStore } from '../services/MetadataSyncStore';
 import { resolveScope } from '../services/syncScope';
-import {
-  kindOf,
-  type PlaceState,
-  SYNC_FIELDS,
-  type SyncField,
-  type SyncMode,
-  TABLE_KEY,
-} from '../types';
+import { kindOf, SYNC_FIELDS, type SyncField, type SyncMode, TABLE_KEY } from '../types';
 
 const NOT_ENABLED = 'Metadata sync is turned off: turn it on in Settings first';
 const NEEDS_SMUS = 'Metadata sync needs SMUS configured: set the domain id in Settings first';
@@ -150,9 +146,33 @@ export async function getMetadataSyncAccess(
   }
 }
 
+/** The most tables one picked pass takes; past it, a whole pass is the thing to run. */
+const PICKED_MAX = 10_000;
+
+/** The tables a pass is narrowed to, when the request names any. */
+function pickedTables(raw: unknown): Array<{ database: string; table: string }> | undefined {
+  if (raw === undefined || raw === null) return undefined;
+  if (!Array.isArray(raw) || raw.length === 0) {
+    throw new ValidationError("'tables' must list at least one table");
+  }
+  if (raw.length > PICKED_MAX) {
+    throw new ValidationError(
+      `'tables' takes ${PICKED_MAX} at most: for more, run a pass over everything`
+    );
+  }
+  return raw.map((entry) => {
+    if (typeof entry?.database !== 'string' || typeof entry?.table !== 'string') {
+      throw new ValidationError("each of 'tables' needs a database and a table");
+    }
+    return { database: entry.database, table: entry.table };
+  });
+}
+
 /**
- * Queue a pass: a preview, which writes nothing, or a run. Single-flight.
- * POST /api/metadata-sync/sync  body: { mode: 'preview' | 'run' }
+ * Queue a pass: a preview, which writes nothing, or a run. Over every table
+ * in scope, or with `tables` only those, each from the places the last full
+ * pass kept for it. Single-flight.
+ * POST /api/metadata-sync/sync  body: { mode: 'preview' | 'run', tables?: [{ database, table }] }
  */
 export async function startMetadataSync(
   event: APIGatewayProxyEvent
@@ -169,9 +189,25 @@ export async function startMetadataSync(
     }
     const body = JSON.parse(event.body || '{}');
     const mode: SyncMode = body.mode === 'run' ? 'run' : 'preview';
+    const tables = pickedTables(body.tables);
+    if (tables && mode === 'run' && process.env.METADATA_SYNC_WRITES !== 'true') {
+      return errorResponse(
+        event,
+        STATUS_CODES.BAD_REQUEST,
+        'Writing is not deployed: the stack was deployed without it'
+      );
+    }
 
     const jobStateService = new JobStateService('metadata-sync');
     const [existing] = await jobStateService.getActiveJobs();
+    if (existing && tables) {
+      // The pass going is of other tables: handing its job back would say these were synced.
+      return errorResponse(
+        event,
+        STATUS_CODES.BAD_REQUEST,
+        'A metadata sync is already running: sync these tables when it finishes'
+      );
+    }
     if (existing) {
       return createResponse(event, STATUS_CODES.OK, {
         success: true,
@@ -184,20 +220,29 @@ export async function startMetadataSync(
     }
 
     const accountId = process.env.AWS_ACCOUNT_ID || '';
+    // The list is kept beside the job, not in its message: thousands of names do not fit one.
+    const pickedId = tables ? randomUUID() : undefined;
+    if (tables && pickedId) {
+      await new MetadataSyncStore().putPicked(pickedId, tables);
+    }
     const result = await jobFactory.createJob({
       jobType: 'metadata-sync',
       accountId,
       bucketName: metadataBucketName(accountId),
       userId: user.userId,
       startedBy: actorLabel(user),
-      options: { mode, startedBy: actorLabel(user) },
+      options: { mode, startedBy: actorLabel(user), ...(pickedId ? { pickedId } : {}) },
     });
     return createResponse(event, STATUS_CODES.ACCEPTED, {
       success: true,
       data: {
         jobId: result.jobId,
         status: result.status,
-        message: mode === 'run' ? 'Metadata sync queued' : 'Metadata sync preview queued',
+        message: tables
+          ? `${mode === 'run' ? 'Sync' : 'Preview'} of ${tables.length} picked table${tables.length === 1 ? '' : 's'} queued`
+          : mode === 'run'
+            ? 'Metadata sync queued'
+            : 'Metadata sync preview queued',
       },
     });
   } catch (error: any) {
@@ -325,19 +370,11 @@ function tableOf(source: Record<string, unknown> | null | undefined) {
  * the way the sync tells it (Glue's cut of a long text is the same text).
  */
 function fieldsOf(synced: TableSync) {
-  const { record, shown, limits } = synced;
+  const { record, shown } = synced;
   const keys = new Set<string>(Object.keys(record.text));
   for (const side of Object.values(shown)) for (const key of Object.keys(side)) keys.add(key);
-  const stateOf = (side: string, key: string, field: SyncField): PlaceState => {
-    const limit = limits[side];
-    if (limit && key !== TABLE_KEY && !limit.includes(key)) return 'none';
-    const text = shown[side]?.[key]?.[field]?.trim();
-    const kept = record.text[key]?.[field]?.value;
-    if (kept === undefined) return text ? 'differs' : 'empty';
-    const wanted = shownAs(side, key, field, kept);
-    if (wanted === undefined) return 'none';
-    return text === wanted ? 'same' : text ? 'differs' : 'empty';
-  };
+  const stateOf = (side: string, key: string, field: SyncField) =>
+    placeState(synced, side, key, field);
   return [...keys]
     .sort((a, b) => (a === TABLE_KEY ? -1 : b === TABLE_KEY ? 1 : a.localeCompare(b)))
     .map((key) => {
@@ -388,6 +425,7 @@ async function oneTable(event: APIGatewayProxyEvent, mode: SyncMode, from: Recor
   const synced = await service.syncOne(places, mode);
   if (mode === 'run') {
     await store.putCatalogueRow(synced.row);
+    await store.updateColumns([{ database, table, columns: synced.columns }]);
   }
   return successResponse(event, {
     success: true,
@@ -405,6 +443,27 @@ async function oneTable(event: APIGatewayProxyEvent, mode: SyncMode, from: Recor
       writes: WRITES_DEPLOYED(),
     },
   });
+}
+
+/**
+ * The columns of the tables asked for, each by the state of its
+ * description across Glue and SMUS, as the last pass over the table left
+ * it. A table no pass has read is left out.
+ * POST /api/metadata-sync/columns  body: { tables: [{ database, table }] }
+ */
+export async function getMetadataSyncColumns(
+  event: APIGatewayProxyEvent
+): Promise<APIGatewayProxyResult> {
+  try {
+    await requireAuth(event);
+    const tables = pickedTables(JSON.parse(event.body || '{}').tables) ?? [];
+    const found = getMetadataSyncConfig().turnedOn
+      ? await new MetadataSyncStore().getColumns(tables)
+      : [];
+    return successResponse(event, { success: true, data: { tables: found } });
+  } catch (error: any) {
+    return failed(event, error, 'Failed to read the columns');
+  }
 }
 
 /**

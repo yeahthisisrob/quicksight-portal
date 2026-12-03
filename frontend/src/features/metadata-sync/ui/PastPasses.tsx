@@ -36,7 +36,10 @@ export function PastPasses({ runs }: { runs: MetadataSyncRunSummary[] }) {
             {runs.slice(0, SHOWN).map((run) => (
               <TableRow key={`${run.mode}:${run.finishedAt}`}>
                 <TableCell>{format(new Date(run.finishedAt), 'MMM d, HH:mm')}</TableCell>
-                <TableCell>{run.mode === 'run' ? 'Run' : 'Preview'}</TableCell>
+                <TableCell>
+                  {run.mode === 'run' ? 'Run' : 'Preview'}
+                  {run.picked ? ', picked tables' : ''}
+                </TableCell>
                 <TableCell>{run.startedBy ?? 'Schedule'}</TableCell>
                 <TableCell align="right">{n(run.totals.tables)}</TableCell>
                 <TableCell align="right">{n(run.totals.adoptions)}</TableCell>

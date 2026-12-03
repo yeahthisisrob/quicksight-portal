@@ -151,6 +151,22 @@ export interface CatalogueRow {
   inSmus?: number;
   /** Fields the places do not agree on: one says something another does not, or says it differently. */
   differ?: number;
+  /** The newest line of the table's history: when a text was last taken or picked, and where from. */
+  lastChange?: { at: string; from: SideKind | 'resolved'; fields: number };
+}
+
+/**
+ * A column's description across every place it lives: waiting for a person
+ * to pick, said differently in one of them, missing from one, the same in
+ * all (`step`), or said nowhere.
+ */
+export type ColumnState = 'conflict' | 'differs' | 'missing' | 'step' | 'none';
+
+/** One table's columns, each by the state of its description. */
+export interface TableColumns {
+  database: string;
+  table: string;
+  columns: Record<string, ColumnState>;
 }
 
 /** How one place's text for a field stands against what the portal keeps. */
@@ -189,6 +205,8 @@ export interface RunSummary {
   finishedAt: string;
   startedBy?: string;
   totals: SyncReport['totals'];
+  /** Set when the pass was of picked tables only, not of everything in scope. */
+  picked?: true;
 }
 
 /** One database of a project in a pass: how many of its tables there were, and how they came out. */

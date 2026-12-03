@@ -469,14 +469,25 @@ const CATALOGUE_BASE = {
 export const CATALOGUE: MetadataSyncCatalogue = {
   ...CATALOGUE_BASE,
   tables: [
-    tableRow('stg_sales', 'orders', { conflicts: 1, pending: 3, described: 9 }),
-    tableRow('stg_sales', 'customers', { pending: 4, described: 7 }),
+    tableRow('stg_sales', 'orders', {
+      conflicts: 1,
+      pending: 3,
+      described: 9,
+      lastChange: { at: ago(3), from: 'smus', fields: 2 },
+    }),
+    tableRow('stg_sales', 'customers', {
+      pending: 4,
+      described: 7,
+      lastChange: { at: ago(26), from: 'glue', fields: 4 },
+    }),
     tableRow('raw_sales', 'orders_raw', { described: 0, tableDescribed: false, columns: 18 }),
     tableRow('raw_sales', 'refunds_raw', { described: 0, tableDescribed: false, columns: 9 }),
     tableRow('stg_sales', 'refunds', { described: 4 }),
     tableRow('sales_mart', 'daily_revenue', { tableDescribed: false }),
     tableRow('sales_mart', 'orders_by_region', { projectId: 'proj-analytics', places: 3 }),
-    tableRow('sales_mart', 'customer_value'),
+    tableRow('sales_mart', 'customer_value', {
+      lastChange: { at: ago(24 * 12), from: 'resolved', fields: 1 },
+    }),
     tableRow('stg_sales', 'returns', { failed: 1, pending: 2, described: 6 }),
     tableRow('raw_sales', 'legacy_orders', { noGlue: true, columns: 5, described: 5, places: 2 }),
   ],
@@ -493,6 +504,7 @@ export const CATALOGUE_MANY: MetadataSyncCatalogue = {
       tableDescribed: i % 3 !== 0,
       conflicts: i % 400 === 0 ? 1 : 0,
       pending: i % 90 === 0 ? 2 : 0,
+      ...(i % 7 === 0 ? { lastChange: { at: ago(i), from: 'glue' as const, fields: 1 } } : {}),
     })
   ),
 };

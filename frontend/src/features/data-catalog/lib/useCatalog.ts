@@ -56,6 +56,15 @@ export function useCatalogList(params: { projectId?: string; search?: string; te
   });
 }
 
+/** Every published asset of every selected project at once, for a view that spans them. */
+export function useCatalogEverything() {
+  return useQuery<SmusCatalog>({
+    queryKey: ['data-catalog', 'smus', 'list', {}],
+    queryFn: () => smusCatalogApi.list({}),
+    staleTime: PROJECTS_STALE_MS,
+  });
+}
+
 export function useCatalogAsset(listingId?: string) {
   return useQuery<SmusCatalogAsset>({
     queryKey: ['data-catalog', 'smus', 'asset', listingId],

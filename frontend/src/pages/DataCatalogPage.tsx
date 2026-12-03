@@ -1,16 +1,13 @@
-import { SmusGate } from '@/entities/smus';
 import { CatalogTabsPage } from '@/features/data-catalog';
-import { DescriptionsView } from '@/features/metadata-sync';
+import { CatalogExplorer } from '@/widgets/catalog-explorer';
 
 /**
- * The catalog, field-first: calculated fields and their lineage, columns tied
- * to SMUS, the per-project SMUS assets - only with an active project - and
- * the table and column descriptions the metadata sync keeps in step.
+ * The catalog: the explorer first (every table, column and dataset in one
+ * list, from the lake to the dashboards that read it), then calculated
+ * fields and their lineage, and the per-project SMUS assets in full. It
+ * opens without SageMaker Unified Studio too, on what QuickSight has; the
+ * SMUS section says how to connect it.
  */
 export default function DataCatalogPage() {
-  return (
-    <SmusGate subject="The catalog">
-      <CatalogTabsPage descriptions={<DescriptionsView />} />
-    </SmusGate>
-  );
+  return <CatalogTabsPage explore={<CatalogExplorer />} />;
 }

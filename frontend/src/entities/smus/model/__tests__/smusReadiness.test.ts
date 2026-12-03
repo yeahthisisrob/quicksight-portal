@@ -1,28 +1,6 @@
 import { describe, expect, it } from 'vitest';
 
-import type { SettingsSnapshot } from '@/shared/api/modules/settings';
-
-import { describeProjectDiagnostics, selectedProjectIds, smusReadiness } from '../smusReadiness';
-
-function snapshot(
-  domainId: string | undefined,
-  projectIds: string[] | undefined
-): SettingsSnapshot {
-  const base = { label: '', description: '', source: 'stored' as const, sensitive: false };
-  return {
-    groups: [
-      {
-        id: 'smus',
-        title: 'SMUS',
-        description: '',
-        settings: [
-          { ...base, key: 'smus.domainId', type: 'string', value: domainId },
-          { ...base, key: 'smus.projectIds', type: 'multiselect', value: projectIds },
-        ],
-      },
-    ],
-  } as SettingsSnapshot;
-}
+import { describeProjectDiagnostics } from '../smusReadiness';
 
 const diagnostics = {
   domainId: 'dzd_abc',
@@ -31,27 +9,6 @@ const diagnostics = {
   listings: 0,
   publishers: 0,
 };
-
-describe('smusReadiness', () => {
-  it('is not-configured without a domain, whatever projects say', () => {
-    expect(smusReadiness(snapshot(undefined, ['p1']))).toBe('not-configured');
-    expect(smusReadiness(snapshot('  ', ['p1']))).toBe('not-configured');
-  });
-
-  it('is no-projects when a domain is set but nothing is selected', () => {
-    expect(smusReadiness(snapshot('dzd_1', []))).toBe('no-projects');
-    expect(smusReadiness(snapshot('dzd_1', undefined))).toBe('no-projects');
-  });
-
-  it('is ready with one selected project', () => {
-    expect(smusReadiness(snapshot('dzd_1', ['p1']))).toBe('ready');
-  });
-
-  it('reads the selected ids and ignores a malformed value', () => {
-    expect(selectedProjectIds(snapshot('dzd_1', ['p1', 'p2']))).toEqual(['p1', 'p2']);
-    expect(selectedProjectIds({ groups: [] })).toEqual([]);
-  });
-});
 
 describe('describeProjectDiagnostics', () => {
   it('says nothing without diagnostics', () => {

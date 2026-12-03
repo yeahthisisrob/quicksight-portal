@@ -1132,8 +1132,40 @@ export interface paths {
          *     the asset description, name and column business metadata into SMUS,
          *     publishing the asset again when it is published. Single-flight: if a
          *     pass is queued or running, its job id is returned instead.
+         *
+         *     With `tables` the pass is of those tables only, each from the places
+         *     the last full pass kept for it: their lines in the list of tables are
+         *     replaced, and the last full pass's report stays as it was. A table
+         *     the last pass did not have is left out and said so in the job's log.
+         *     A `run` of picked tables is refused when the stack was deployed
+         *     without write access.
          */
         post: operations["postMetadataSync"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/metadata-sync/columns": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * The columns of some synced tables, by the state of their descriptions
+         * @description For each table asked for, every column and how its description
+         *     stands across Glue and its SMUS assets, as the last pass over the
+         *     table left it: waiting for a person to pick, said differently in one
+         *     place, missing from one, the same in all, or said nowhere. A table no
+         *     pass has read is left out. Reads only; a POST because the list of
+         *     tables is long.
+         */
+        post: operations["postMetadataSyncColumns"];
         delete?: never;
         options?: never;
         head?: never;
@@ -7129,6 +7161,28 @@ export interface components {
             inSmus?: number;
             /** @description Fields the places do not agree on - one says something another does not, or says it differently. */
             differ?: number;
+            /** @description The newest line of the table's history - when a text was last taken from a place or picked by a person. */
+            lastChange?: {
+                /** Format: date-time */
+                at: string;
+                /** @enum {string} */
+                from: "glue" | "smus" | "resolved";
+                /** @description Fields changed at that moment. */
+                fields: number;
+            };
+        };
+        /**
+         * @description A column's description across every place it lives - waiting for a person to pick, said differently in one of them, missing from one, the same in all (`step`), or said nowhere.
+         * @enum {string}
+         */
+        MetadataSyncColumnState: "conflict" | "differs" | "missing" | "step" | "none";
+        MetadataSyncTableColumns: {
+            database: string;
+            table: string;
+            /** @description Each column, by name, with the state of its description. */
+            columns: {
+                [key: string]: components["schemas"]["MetadataSyncColumnState"];
+            };
         };
         /**
          * @description How one place's text for a field stands against what the portal keeps - the same (Glue's cut of a long text counts), different, nothing there, or `none` when the place has nowhere for it (a business name in Glue, a column a view does not have).
@@ -7223,6 +7277,8 @@ export interface components {
             finishedAt: string;
             startedBy?: string;
             totals: components["schemas"]["MetadataSyncTotals"];
+            /** @description The pass was of picked tables only, not of everything in scope. */
+            picked?: boolean;
         };
         MetadataSyncTotals: {
             /** @description Every table in scope, whether or not anything changed. */
@@ -9171,6 +9227,11 @@ export interface operations {
             content: {
                 "application/json": {
                     mode?: components["schemas"]["MetadataSyncMode"];
+                    /** @description Only these tables. Absent, every table in scope. */
+                    tables?: {
+                        database: string;
+                        table: string;
+                    }[];
                 };
             };
         };
@@ -9196,6 +9257,42 @@ export interface operations {
                     "application/json": {
                         success: boolean;
                         data: components["schemas"]["SmusExportQueued"];
+                    };
+                };
+            };
+            400: components["responses"]["BadRequest"];
+            401: components["responses"]["Unauthorized"];
+        };
+    };
+    postMetadataSyncColumns: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": {
+                    tables: {
+                        database: string;
+                        table: string;
+                    }[];
+                };
+            };
+        };
+        responses: {
+            /** @description The columns of the tables found */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        success: boolean;
+                        data: {
+                            tables: components["schemas"]["MetadataSyncTableColumns"][];
+                        };
                     };
                 };
             };

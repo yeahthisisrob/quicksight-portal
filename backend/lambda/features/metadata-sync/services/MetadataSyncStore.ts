@@ -11,9 +11,11 @@ import type { PassTable } from '../lib/scopeGroups';
 import type {
   Catalogue,
   CatalogueRow,
+  ColumnState,
   RunSummary,
   SyncMode,
   SyncReport,
+  TableColumns,
   TablePlaces,
   TableRecord,
 } from '../types';
@@ -27,6 +29,11 @@ const reportKey = (mode: SyncMode): string => `${PREFIX}/reports/latest-${mode}.
 const CATALOGUE_KEY = `${PREFIX}/catalogue.json`;
 const PLACES_KEY = `${PREFIX}/places.json`;
 const RUNS_KEY = `${PREFIX}/reports/runs.json`;
+/** A database's tables, each with its columns' states: one document a database, so a question reads few. */
+const columnsKey = (database: string): string =>
+  `${PREFIX}/columns/${encodeURIComponent(database)}.json`;
+const pickedKey = (id: string): string => `${PREFIX}/picked/${encodeURIComponent(id)}.json`;
+type DatabaseColumns = Record<string, Record<string, ColumnState>>;
 /** How many past passes are remembered. */
 const RUNS_MAX = 50;
 const checkpointKey = (jobId: string): string =>
@@ -101,6 +108,22 @@ export class MetadataSyncStore implements SyncRecords {
     );
   }
 
+  /** Several tables' rows replaced after they were synced by themselves; the rest stay. */
+  public async putCatalogueRows(rows: readonly CatalogueRow[]): Promise<void> {
+    const key = (r: CatalogueRow) => `${r.database}.${r.table}`;
+    const fresh = new Map(rows.map((row) => [key(row), row]));
+    await this.s3.updateObject<Catalogue>(this.bucket, CATALOGUE_KEY, (catalogue) =>
+      catalogue
+        ? { ...catalogue, tables: catalogue.tables.map((r) => fresh.get(key(r)) ?? r) }
+        : undefined
+    );
+  }
+
+  /** The places of every table of the last pass. */
+  public async getAllPlaces(): Promise<TablePlaces[]> {
+    return (await this.read<TablePlaces[]>(PLACES_KEY)) ?? [];
+  }
+
   /** The places of every table of the last pass, kept apart from the list: views make it large. */
   public async getPlaces(database: string, table: string): Promise<TablePlaces | null> {
     const all = await this.read<TablePlaces[]>(PLACES_KEY);
@@ -109,6 +132,64 @@ export class MetadataSyncStore implements SyncRecords {
 
   public async putPlaces(places: TablePlaces[]): Promise<void> {
     await this.s3.putObject(this.bucket, PLACES_KEY, places);
+  }
+
+  /** The columns of every table of a whole pass: each database's document written anew. */
+  public async putColumns(tables: readonly TableColumns[]): Promise<void> {
+    const byDatabase = new Map<string, DatabaseColumns>();
+    for (const { database, table, columns } of tables) {
+      const held = byDatabase.get(database) ?? {};
+      held[table] = columns;
+      byDatabase.set(database, held);
+    }
+    for (const [database, held] of byDatabase) {
+      await this.s3.putObject(this.bucket, columnsKey(database), held);
+    }
+  }
+
+  /** Some tables' columns replaced after they were synced by themselves; the rest stay. */
+  public async updateColumns(tables: readonly TableColumns[]): Promise<void> {
+    const databases = new Set(tables.map((t) => t.database));
+    for (const database of databases) {
+      await this.s3.updateObject<DatabaseColumns>(this.bucket, columnsKey(database), (held) => ({
+        ...held,
+        ...Object.fromEntries(
+          tables.filter((t) => t.database === database).map((t) => [t.table, t.columns])
+        ),
+      }));
+    }
+  }
+
+  /** The columns of these tables as the last pass over each left them; a table never passed is left out. */
+  public async getColumns(
+    tables: ReadonlyArray<{ database: string; table: string }>
+  ): Promise<TableColumns[]> {
+    const out: TableColumns[] = [];
+    for (const database of new Set(tables.map((t) => t.database))) {
+      const held = await this.read<DatabaseColumns>(columnsKey(database));
+      if (!held) continue;
+      for (const { table } of tables.filter((t) => t.database === database)) {
+        const columns = held[table];
+        if (columns) out.push({ database, table, columns });
+      }
+    }
+    return out;
+  }
+
+  /** The tables a picked pass was asked for: too many to ride in the job's message. */
+  public async putPicked(
+    id: string,
+    tables: ReadonlyArray<{ database: string; table: string }>
+  ): Promise<void> {
+    await this.s3.putObject(this.bucket, pickedKey(id), tables);
+  }
+
+  public async getPicked(id: string): Promise<Array<{ database: string; table: string }>> {
+    return (await this.read<Array<{ database: string; table: string }>>(pickedKey(id))) ?? [];
+  }
+
+  public async deletePicked(id: string): Promise<void> {
+    await this.s3.deleteObject(this.bucket, pickedKey(id));
   }
 
   /** Past passes, newest first. */

@@ -400,6 +400,7 @@ describe('MetadataSyncService: how a table stands, and one table by itself', () 
       pending: 1,
       failed: 0,
       places: 2,
+      lastChange: { at: expect.any(String), from: 'glue', fields: 1 },
     });
     expect(passed[0]?.places).toEqual({
       database: 'sales',
@@ -437,6 +438,32 @@ describe('MetadataSyncService: how a table stands, and one table by itself', () 
     expect(h.dataZone.reviseAsset).toHaveBeenCalledTimes(1);
     expect(synced.row).toMatchObject({ described: 1, pending: 0, conflicts: 0 });
     expect(synced.record.text.order_id?.description?.value).toBe('The order.');
+  });
+
+  it('syncs only the picked tables, and goes on from where a slice stopped', async () => {
+    const h = harness();
+    h.glue.getTable.mockResolvedValue(twoColumns('The order.'));
+    h.dataZone.getAsset.mockResolvedValue(asset('a'));
+    const picked = [places, { ...places, table: 'refunds' }];
+
+    const first = await h.service.passPicked({ mode: 'run', places: picked, deadlineAt: 0 });
+    expect(first).toEqual({ passed: [], complete: false });
+
+    const progress = vi.fn();
+    const one = await h.service.passPicked({ mode: 'run', places: [places], progress });
+    expect(one.complete).toBe(true);
+    expect(progress).toHaveBeenCalledWith(1, 1);
+
+    const rest = await h.service.passPicked({ mode: 'run', places: picked, resume: one.passed });
+    expect(rest.complete).toBe(true);
+    expect(rest.passed.map((p) => p.result.table)).toEqual(['orders', 'refunds']);
+    expect(rest.passed[1]).toMatchObject({
+      views: 0,
+      places: picked[1],
+      row: { table: 'refunds' },
+    });
+    // Each table was read and written once: the resumed one was not done again.
+    expect(h.dataZone.reviseAsset).toHaveBeenCalledTimes(2);
   });
 
   it('lets the winning kind settle a conflict when a rule is set', async () => {

@@ -19,6 +19,12 @@ export type MetadataSyncTableDetail = components['schemas']['MetadataSyncTableDe
 export type MetadataSyncTableField = components['schemas']['MetadataSyncTableField'];
 export type MetadataSyncRunSummary = components['schemas']['MetadataSyncRunSummary'];
 export type MetadataSyncSurvivorship = components['schemas']['MetadataSyncSurvivorship'];
+export type MetadataSyncColumnState = components['schemas']['MetadataSyncColumnState'];
+/** One table named for a pass of picked tables. */
+export interface MetadataSyncPickedTable {
+  database: string;
+  table: string;
+}
 
 /**
  * Metadata sync: table and column descriptions kept the same in Glue and
@@ -41,10 +47,16 @@ export const metadataSyncApi = {
     );
   },
 
-  /** Queue a preview or a run (single-flight: a running job's id comes back instead). */
-  async start(mode: MetadataSyncMode) {
+  /**
+   * Queue a preview or a run (single-flight: a running job's id comes back
+   * instead). With `tables`, of those tables only; that is refused while
+   * another pass is going.
+   */
+  async start(mode: MetadataSyncMode, tables?: MetadataSyncPickedTable[]) {
     return unwrap(
-      await client.POST('/api/metadata-sync/sync', { body: { mode } }),
+      await client.POST('/api/metadata-sync/sync', {
+        body: { mode, ...(tables ? { tables } : {}) },
+      }),
       'Failed to start the metadata sync'
     );
   },
@@ -62,6 +74,14 @@ export const metadataSyncApi = {
     return unwrap(
       await client.GET('/api/metadata-sync/tables'),
       'Failed to fetch the synced tables'
+    );
+  },
+
+  /** The columns of these tables, each by the state of its description across Glue and SMUS. */
+  async getColumns(tables: MetadataSyncPickedTable[]) {
+    return unwrap(
+      await client.POST('/api/metadata-sync/columns', { body: { tables } }),
+      'Failed to read the columns'
     );
   },
 

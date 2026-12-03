@@ -180,8 +180,8 @@ function ReportView({
           {plural(report.totals.conflicts, 'conflict')}: the same field says different things in two
           places, and nothing is written for it until you pick. Click one below to pick, or work
           through them table by table under{' '}
-          <Link component={RouterLink} to="/data-catalog?tab=descriptions">
-            Data catalog › Descriptions
+          <Link component={RouterLink} to="/data-catalog?grain=tables">
+            Data catalog › Explore
           </Link>
           .
         </Typography>

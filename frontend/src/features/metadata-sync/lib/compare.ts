@@ -59,6 +59,25 @@ export function compareLines(detail: Detail): CompareLine[] {
   return lines;
 }
 
+export type LineOrder = 'attention' | 'recent' | 'table';
+
+/** Waiting for a pick, then saying different things, then missing somewhere, then in step. */
+const urgency = (line: CompareLine) => {
+  if (line.disputed) return 0;
+  if (line.cells.some((c) => c.state === 'differs')) return 1;
+  return line.agrees ? 3 : 2;
+};
+const keptAt = (line: CompareLine) => (line.kept ? Date.parse(line.kept.at) : 0);
+
+/** The lines by what needs looking at, by what changed last, or as the table has them. */
+export function orderLines(lines: readonly CompareLine[], order: LineOrder): CompareLine[] {
+  if (order === 'table') return [...lines];
+  // The sort is stable, so lines that tie stay in the table's order.
+  return [...lines].sort((a, b) =>
+    order === 'recent' ? keptAt(b) - keptAt(a) : urgency(a) - urgency(b)
+  );
+}
+
 export const CELL_LABEL: Record<CellState, string> = {
   same: 'Same',
   differs: 'Different',

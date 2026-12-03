@@ -1,30 +1,8 @@
 /**
- * Whether SageMaker Unified Studio is usable from this portal. The catalog is
- * built on SMUS projects, so there is nothing to show until a domain is set
- * and at least one project is selected in Settings. Both come
- * from the settings snapshot, so no catalog sweep is needed to decide.
+ * Why a SMUS project list came back empty, in words, for the page that
+ * shows it.
  */
-import type { SettingsSnapshot, SmusProjectDiagnostics } from '@/shared/api/modules/settings';
-import { settingValue } from '@/shared/lib/useSettingsSnapshot';
-
-type SmusReadiness = 'not-configured' | 'no-projects' | 'ready';
-
-const SMUS_DOMAIN_KEY = 'smus.domainId';
-const SMUS_PROJECTS_KEY = 'smus.projectIds';
-
-/** The project ids selected in Settings (env or stored). */
-export function selectedProjectIds(snapshot: SettingsSnapshot): string[] {
-  const value = settingValue(snapshot, SMUS_PROJECTS_KEY);
-  return Array.isArray(value) ? value.filter((v): v is string => typeof v === 'string') : [];
-}
-
-export function smusReadiness(snapshot: SettingsSnapshot): SmusReadiness {
-  const domain = settingValue(snapshot, SMUS_DOMAIN_KEY);
-  if (typeof domain !== 'string' || !domain.trim()) {
-    return 'not-configured';
-  }
-  return selectedProjectIds(snapshot).length > 0 ? 'ready' : 'no-projects';
-}
+import type { SmusProjectDiagnostics } from '@/shared/api/modules/settings';
 
 /** One paragraph on why the project list came back empty, for an empty state. */
 /**

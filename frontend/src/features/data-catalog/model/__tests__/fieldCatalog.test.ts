@@ -69,8 +69,10 @@ describe('usage', () => {
 describe('catalog URL state', () => {
   it('reads the tab, field and conflicts flags, ignoring an unknown tab', () => {
     const params = new URLSearchParams('tab=columns&project=p&field=cf_1&conflicts=1&q=margin');
+    // Columns became a grain of the explorer; an old link still lands on them.
     expect(readCatalogState(params)).toMatchObject({
-      tab: 'columns',
+      tab: 'explore',
+      grain: 'columns',
       project: 'p',
       field: 'cf_1',
       conflicts: '1',

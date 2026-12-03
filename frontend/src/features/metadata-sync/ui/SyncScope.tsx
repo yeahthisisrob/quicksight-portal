@@ -139,8 +139,8 @@ export function SyncScope({
               {scope.survivorship === 'steward'
                 ? 'Nothing is written for that field until someone picks, under '
                 : 'The other place is written over. What the rule cannot decide waits under '}
-              <Link component={RouterLink} to="/data-catalog?tab=descriptions">
-                Data catalog › Descriptions
+              <Link component={RouterLink} to="/data-catalog?grain=tables">
+                Data catalog › Explore
               </Link>
               .{scope.survivorshipFrom === 'env' ? ` ${SET_BY_DEPLOYMENT}` : ''}
             </>

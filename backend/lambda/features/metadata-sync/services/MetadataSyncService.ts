@@ -20,6 +20,7 @@ import type { CatalogAsset, ProjectAsset } from '../../../adapters/aws/DataZoneA
 import type { GlueAdapter } from '../../../adapters/aws/GlueAdapter';
 import { errorMessage } from '../../../shared/utils/errorMessage';
 import { logger } from '../../../shared/utils/logger';
+import { columnStates } from '../lib/columnStates';
 import { glueShown, glueTableInput } from '../lib/glueText';
 import { applyWrites, baselineAfter, emptyRecord, mergeTable } from '../lib/merge';
 import { groupScope, type PassTable, type ScopeProject } from '../lib/scopeGroups';
@@ -27,6 +28,7 @@ import { smusRevision, smusShown } from '../lib/smusText';
 import { isView, referencedTables, viewSql } from '../lib/viewSql';
 import {
   type CatalogueRow,
+  type ColumnState,
   type FieldWrite,
   GLUE_SIDE,
   type Shown,
@@ -110,6 +112,8 @@ export interface TableSync {
   shown: Record<SideId, Shown>;
   /** For a view's asset, the only columns it has. */
   limits: Record<SideId, string[]>;
+  /** Each column by the state of its description. */
+  columns: Record<string, ColumnState>;
 }
 
 const placesOf = (scope: TableScope): TablePlaces => ({
@@ -155,10 +159,20 @@ function rowOf(
     ...result.conflicts.map((c) => `${c.key}:${c.field}`),
     ...result.sides.flatMap((s) => s.writes.map((w) => `${w.key}:${w.field}`)),
   ]);
+  const last = record.history[0];
   return {
     database: scope.database,
     table: scope.table,
     ...(scope.projectId ? { projectId: scope.projectId } : {}),
+    ...(last
+      ? {
+          lastChange: {
+            at: last.at,
+            from: last.from,
+            fields: record.history.filter((change) => change.at === last.at).length,
+          },
+        }
+      : {}),
     inGlue: columns.filter((key) => says(glue, key)).length,
     inSmus: columns.filter((key) => assets.some(([, side]) => says(side, key))).length,
     differ: differ.size,
@@ -174,6 +188,20 @@ function rowOf(
     ...(result.sides.some((s) => s.kind === 'glue' && s.outcome === 'missing')
       ? { noGlue: true as const }
       : {}),
+  };
+}
+
+/** A pass in numbers: every table it read, and what it found or wrote in them. */
+export function totalsOf(results: readonly TableResult[]): SyncReport['totals'] {
+  const sides = results.flatMap((t) => t.sides);
+  return {
+    tables: results.length,
+    adoptions: results.reduce((n, t) => n + t.adoptions.length, 0),
+    conflicts: results.reduce((n, t) => n + t.conflicts.length, 0),
+    writes: sides
+      .filter((s) => s.outcome === 'written' || s.outcome === 'would-write')
+      .reduce((n, s) => n + s.writes.length, 0),
+    failed: sides.filter((s) => s.outcome === 'failed').length,
   };
 }
 
@@ -280,6 +308,42 @@ export class MetadataSyncService {
     return this.syncTable(scope, mode, read);
   }
 
+  /**
+   * Sync only these tables, from the places the last pass kept for each,
+   * until the deadline. Says whether every one is done; when not, run it
+   * again with these results as `resume`.
+   */
+  public async passPicked(input: {
+    mode: SyncMode;
+    places: readonly TablePlaces[];
+    deadlineAt?: number | null;
+    resume?: readonly PassTable[];
+    progress?: (done: number, total: number) => Promise<void>;
+  }): Promise<{ passed: PassTable[]; complete: boolean }> {
+    const passed: PassTable[] = [...(input.resume ?? [])];
+    const finished = new Set(passed.map((p) => tableKey(p.result.database, p.result.table)));
+    const todo = input.places.filter((p) => !finished.has(tableKey(p.database, p.table)));
+    let done = passed.length;
+    const open = () => input.deadlineAt == null || this.now().getTime() < input.deadlineAt;
+    await this.pooled(
+      todo,
+      async (places) => {
+        const synced = await this.syncOne(places, input.mode);
+        passed.push({
+          result: synced.result,
+          views: places.assets.filter((asset) => asset.columns).length,
+          row: synced.row,
+          places,
+          columns: synced.columns,
+        });
+        done += 1;
+        await input.progress?.(done, input.places.length);
+      },
+      open
+    );
+    return { passed, complete: done >= input.places.length };
+  }
+
   /** One whole pass: every table in scope, then the report. */
   public async run(input: PassInput): Promise<SyncReport> {
     const startedAt = this.now().toISOString();
@@ -311,6 +375,7 @@ export class MetadataSyncService {
           views: scope.assets.filter((asset) => asset.columns).length,
           row: synced.row,
           places: placesOf(scope),
+          columns: synced.columns,
         });
         done += 1;
         await input.progress?.(done, scopes.length);
@@ -355,7 +420,6 @@ export class MetadataSyncService {
           t.sides.some((s) => s.writes.length > 0 || s.outcome === 'failed')
       )
       .sort((a, b) => `${a.database}.${a.table}`.localeCompare(`${b.database}.${b.table}`));
-    const sides = tables.flatMap((t) => t.sides);
     return {
       version: 1,
       mode: input.mode,
@@ -366,15 +430,7 @@ export class MetadataSyncService {
       snapshotAt: input.snapshotAt,
       ...(input.problems?.length ? { problems: input.problems } : {}),
       groups: groupScope(input.projects ?? [], passed),
-      totals: {
-        tables: passed.length,
-        adoptions: tables.reduce((n, t) => n + t.adoptions.length, 0),
-        conflicts: tables.reduce((n, t) => n + t.conflicts.length, 0),
-        writes: sides
-          .filter((s) => s.outcome === 'written' || s.outcome === 'would-write')
-          .reduce((n, s) => n + s.writes.length, 0),
-        failed: sides.filter((s) => s.outcome === 'failed').length,
-      },
+      totals: totalsOf(results),
       tables,
     };
   }
@@ -510,13 +566,13 @@ export class MetadataSyncService {
       conflicts: merged.conflicts,
       sides,
     };
-    return {
+    const found = {
       result,
-      row: rowOf(scope, result, record, shown),
       record,
       shown,
       limits: Object.fromEntries([...limits].map(([side, columns]) => [side, [...columns]])),
     };
+    return { ...found, row: rowOf(scope, result, record, shown), columns: columnStates(found) };
   }
 
   /** Read, write at the version read, and read again when a load committed in between. */

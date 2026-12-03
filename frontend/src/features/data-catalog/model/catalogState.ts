@@ -8,19 +8,20 @@ import type {
   SmusCatalogAssetSummary,
 } from '@/shared/api/modules/data-catalog';
 
-export type CatalogTab = 'calculated-fields' | 'columns' | 'smus' | 'descriptions';
+export type CatalogTab = 'explore' | 'calculated-fields' | 'smus';
 
-const CATALOG_TABS: readonly CatalogTab[] = [
-  'calculated-fields',
-  'columns',
-  'smus',
-  'descriptions',
-];
+const CATALOG_TABS: readonly CatalogTab[] = ['explore', 'calculated-fields', 'smus'];
+/** Views that are now a grain of the explorer: a link to one opens the explorer at it. */
+const FORMER_TABS: Record<string, string> = { columns: 'columns', descriptions: 'tables' };
 export const DEFAULT_CATALOG_TAB: CatalogTab = 'calculated-fields';
 
 export interface CatalogUrlState {
-  /** Which view: calculated fields (default), columns, or the per-project SMUS assets. */
+  /** Which view: the explorer, calculated fields, or the per-project SMUS assets. */
   tab?: CatalogTab;
+  /** The explorer's grain: what one row is. */
+  grain?: string;
+  /** The explorer's funnel step: how far a row reaches, at least. */
+  stage?: string;
   /** Owning project the page is scoped to. */
   project?: string;
   /** Selected listing id (SMUS assets tab). */
@@ -49,7 +50,9 @@ export function readCatalogState(params: URLSearchParams): CatalogUrlState {
     return value ? value : undefined;
   };
   return {
-    tab: readTab(read('tab')),
+    tab: readTab(read('tab')) ?? (FORMER_TABS[read('tab') ?? ''] ? 'explore' : undefined),
+    grain: read('grain') ?? FORMER_TABS[read('tab') ?? ''],
+    stage: read('stage'),
     project: read('project'),
     asset: read('asset'),
     field: read('field'),

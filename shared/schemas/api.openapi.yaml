@@ -2300,6 +2300,13 @@ paths:
         the asset description, name and column business metadata into SMUS,
         publishing the asset again when it is published. Single-flight: if a
         pass is queued or running, its job id is returned instead.
+
+        With `tables` the pass is of those tables only, each from the places
+        the last full pass kept for it: their lines in the list of tables are
+        replaced, and the last full pass's report stays as it was. A table
+        the last pass did not have is left out and said so in the job's log.
+        A `run` of picked tables is refused when the stack was deployed
+        without write access.
       requestBody:
         required: false
         content:
@@ -2309,6 +2316,19 @@ paths:
               properties:
                 mode:
                   $ref: '#/components/schemas/MetadataSyncMode'
+                tables:
+                  type: array
+                  minItems: 1
+                  maxItems: 10000
+                  description: Only these tables. Absent, every table in scope.
+                  items:
+                    type: object
+                    required: [database, table]
+                    properties:
+                      database:
+                        type: string
+                      table:
+                        type: string
       responses:
         '202':
           description: Pass queued
@@ -2334,6 +2354,62 @@ paths:
                     type: boolean
                   data:
                     $ref: '#/components/schemas/SmusExportQueued'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+
+  /api/metadata-sync/columns:
+    post:
+      operationId: postMetadataSyncColumns
+      tags: [Metadata sync]
+      summary: The columns of some synced tables, by the state of their descriptions
+      description: |
+        For each table asked for, every column and how its description
+        stands across Glue and its SMUS assets, as the last pass over the
+        table left it: waiting for a person to pick, said differently in one
+        place, missing from one, the same in all, or said nowhere. A table no
+        pass has read is left out. Reads only; a POST because the list of
+        tables is long.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [tables]
+              properties:
+                tables:
+                  type: array
+                  minItems: 1
+                  maxItems: 10000
+                  items:
+                    type: object
+                    required: [database, table]
+                    properties:
+                      database:
+                        type: string
+                      table:
+                        type: string
+      responses:
+        '200':
+          description: The columns of the tables found
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [success, data]
+                properties:
+                  success:
+                    type: boolean
+                  data:
+                    type: object
+                    required: [tables]
+                    properties:
+                      tables:
+                        type: array
+                        items:
+                          $ref: '#/components/schemas/MetadataSyncTableColumns'
         '400':
           $ref: '#/components/responses/BadRequest'
         '401':
@@ -13989,6 +14065,42 @@ components:
         differ:
           type: integer
           description: Fields the places do not agree on - one says something another does not, or says it differently.
+        lastChange:
+          type: object
+          required: [at, from, fields]
+          description: The newest line of the table's history - when a text was last taken from a place or picked by a person.
+          properties:
+            at:
+              type: string
+              format: date-time
+            from:
+              type: string
+              enum: [glue, smus, resolved]
+            fields:
+              type: integer
+              description: Fields changed at that moment.
+
+    MetadataSyncColumnState:
+      type: string
+      enum: [conflict, differs, missing, step, none]
+      description: >
+        A column's description across every place it lives - waiting for a
+        person to pick, said differently in one of them, missing from one,
+        the same in all (`step`), or said nowhere.
+
+    MetadataSyncTableColumns:
+      type: object
+      required: [database, table, columns]
+      properties:
+        database:
+          type: string
+        table:
+          type: string
+        columns:
+          type: object
+          description: Each column, by name, with the state of its description.
+          additionalProperties:
+            $ref: '#/components/schemas/MetadataSyncColumnState'
 
     MetadataSyncPlaceState:
       type: string
@@ -14159,6 +14271,9 @@ components:
           type: string
         totals:
           $ref: '#/components/schemas/MetadataSyncTotals'
+        picked:
+          type: boolean
+          description: The pass was of picked tables only, not of everything in scope.
 
     MetadataSyncTotals:
       type: object
