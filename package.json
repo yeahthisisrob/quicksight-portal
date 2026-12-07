@@ -25,9 +25,9 @@
     "verify:slices": "node scripts/verify-slice-boundaries.mjs"
   },
   "devDependencies": {
-    "@biomejs/biome": "~2.6.9",
-    "concurrently": "^10.0.7",
-    "knip": "^6.46.1",
+    "@biomejs/biome": "~2.6.10",
+    "concurrently": "^10.1.0",
+    "knip": "^6.51.1",
     "typescript": "^7.0.2"
   },
   "packageManager": "pnpm@12.4.2",
