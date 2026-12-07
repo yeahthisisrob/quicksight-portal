@@ -42,7 +42,7 @@
   },
   "devDependencies": {
     "@storybook/addon-docs": "^10.6.9",
-    "@storybook/addon-themes": "^10.6.9",
+    "@storybook/addon-themes": "^11.0.2",
     "@storybook/react-vite": "^10.6.9",
     "@testing-library/jest-dom": "^8.0.0",
     "@testing-library/react": "^16.3.3",
